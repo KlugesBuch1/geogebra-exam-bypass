@@ -7,12 +7,13 @@
 #
 # Two things this script exists to work around:
 #
-# 1. GWT needs a space-free build path. The compiler runs with a Gradle-shortened
-#    classpath jar; on Windows any source path containing a space silently drops
-#    out of that manifest, so gwtCompile fails with the misleading
-#    "Check that your module inherits 'com.google.gwt.core.Core'" error. If this
-#    checkout lives under a path with a space, the build is mirrored to a scratch
-#    directory first and only the compiled war is copied back.
+# 1. GWT needs a short, space-free build path. The compiler runs with a
+#    Gradle-shortened classpath jar; on Windows any entry that contains a space,
+#    or is long enough to overflow that manifest, silently drops out, and
+#    gwtCompile fails with the misleading "Check that your module inherits
+#    'com.google.gwt.core.Core'" error. When the checkout path is long or has a
+#    space in it, the build is mirrored to a short scratch directory first and
+#    only the compiled war is copied back.
 #
 # 2. Only the SuperWeb module is compiled (it produces war\web3d, which is what
 #    classic.html boots). Upstream's default builds four modules; that is 4x the
@@ -29,9 +30,9 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 
 $buildRoot = $root
-if ($root -match '\s') {
+if ($root -match '\s' -or $root.Length -gt 45) {
     if (-not $Scratch) { $Scratch = 'C:\ggb6-build' }
-    Write-Host "==> path contains a space; mirroring to $Scratch"
+    Write-Host "==> checkout path is long or contains a space; mirroring to $Scratch"
     if (Test-Path $Scratch) { Remove-Item $Scratch -Recurse -Force }
     robocopy $root $Scratch /E /XD build .gradle node_modules dist /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE)" }
