@@ -204,7 +204,9 @@ public class GLookAndFeel implements GLookAndFeelI {
 
 	@Override
 	public boolean isOfflineExamSupported() {
-		return false;
+		// Standalone desktop build: exam mode runs in this window instead of
+		// handing over to Safe Exam Browser.
+		return true;
 	}
 
 	@Override
