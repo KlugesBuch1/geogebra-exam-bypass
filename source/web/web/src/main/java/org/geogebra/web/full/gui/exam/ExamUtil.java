@@ -101,15 +101,12 @@ public final class ExamUtil {
 	}
 
 	private void startCheating() {
-		if (examController.isExamActive()) {
-			examController.getCheatingEvents().addWindowLeftEvent();
-		}
+		// Focus loss is not recorded as an exam violation: no log entry, no
+		// alert status and no red navigation rail when the window is left.
 	}
 
 	private void stopCheating() {
-		if (examController.isExamActive()) {
-			examController.getCheatingEvents().addWindowEnteredEvent();
-		}
+		// Counterpart of startCheating(); nothing to record on focus regain.
 	}
 
 	/**

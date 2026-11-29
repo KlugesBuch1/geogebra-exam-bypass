@@ -30,7 +30,7 @@ $root = Split-Path $PSScriptRoot -Parent
 
 $buildRoot = $root
 if ($root -match '\s') {
-    if (-not $Scratch) { $Scratch = Join-Path $env:LOCALAPPDATA 'ggb6-build' }
+    if (-not $Scratch) { $Scratch = 'C:\ggb6-build' }
     Write-Host "==> path contains a space; mirroring to $Scratch"
     if (Test-Path $Scratch) { Remove-Item $Scratch -Recurse -Force }
     robocopy $root $Scratch /E /XD build .gradle node_modules dist /NFL /NDL /NJH /NJS /NP | Out-Null
