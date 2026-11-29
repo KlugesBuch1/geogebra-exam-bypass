@@ -5,7 +5,7 @@
 // file:// breaks that, so this shell runs a loopback static server over the
 // compiled `war/` directory and points a BrowserWindow at classic.html.
 
-const { app, BrowserWindow, Menu, shell } = require('electron');
+const { app, BrowserWindow, Menu, screen, shell } = require('electron');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -110,11 +110,19 @@ if (!app.requestSingleInstanceLock()) {
 
     const iconPath = path.join(__dirname, '..', 'assets', 'geogebra.ico');
 
+    // 1280x800 does not fit a 1366x768 laptop, so clamp the window to the usable
+    // area of the primary display (both are in DIP, i.e. screen pixels after
+    // Windows display scaling).
+    const display = screen.getPrimaryDisplay();
+    const width = Math.max(640, Math.min(1280, display.workAreaSize.width - 24));
+    const height = Math.max(480, Math.min(800, display.workAreaSize.height - 24));
+
     win = new BrowserWindow({
-      width: 1280,
-      height: 800,
-      minWidth: 640,
-      minHeight: 480,
+      width,
+      height,
+      center: true,
+      minWidth: Math.min(640, width),
+      minHeight: Math.min(480, height),
       title: WINDOW_TITLE,
       backgroundColor: '#ffffff',
       show: false,
@@ -132,6 +140,11 @@ if (!app.requestSingleInstanceLock()) {
 
     // The app carries its own in-page menu bar; the Electron one is noise.
     Menu.setApplicationMenu(null);
+
+    // GeoGebra registers a beforeunload handler to ask about unsaved changes.
+    // Electron has no prompt for it, so the default behaviour is to cancel the
+    // unload and silently leave the window open. Ignore the handler instead.
+    win.webContents.on('will-prevent-unload', (event) => event.preventDefault());
 
     // External links open in the system browser, not inside the shell.
     win.webContents.setWindowOpenHandler(({ url }) => {
