@@ -9,13 +9,19 @@ off, leaving the window is recorded as usual and the info shows `OK`. Press
 
 ## AI assistant (Ctrl+3)
 
-Press **Ctrl+3** to open a DeepSeek V4.1 Flash chat window beside GeoGebra. The
-shortcut works outside exam mode too. The **Reasoning** control cycles
-**Off → Low → High → Max**: Off sends a non-thinking request, while Low, High
-and Max set the matching reasoning effort.
+Press **Ctrl+3** to open the assistant directly below the Algebra input, as a
+panel inside the GeoGebra window. It uses GeoGebra's own colours, type and
+toolbar controls, and follows the width of the Algebra View. Press **Ctrl+3**
+again or the close button to hide it; the conversation is kept.
+
+The panel reserves room below the input row, so the input stays visible while
+the construction grows. The shortcut works outside exam mode too.
+
+The **Reasoning** control cycles **Off → Low → High → Max**: Off sends a
+non-thinking request, while Low, High and Max set the matching reasoning effort.
 
 The API key comes from the `DS-API-KEY` environment variable. It is read by the
-Electron main process only; the chat window never receives the key. Set it for
+Electron main process only; the assistant view never receives the key. Set it for
 the current PowerShell session:
 
 ```powershell
@@ -30,17 +36,17 @@ To persist it for your Windows user, then restart GeoGebra:
 
 In `cmd.exe` the equivalent is `setx DS-API-KEY "sk-..."`.
 
-If the variable is missing, the chat window opens with a setup banner and
-sending is disabled. Requests go to `https://api.deepseek.com/chat/completions`
-with the model `deepseek-flash`. With the exam bypass off, opening the chat
-counts as leaving the exam window, like any other focus change.
+If the variable is missing, the assistant opens with a setup banner and sending
+is disabled. Requests go to `https://api.deepseek.com/chat/completions` with the
+model `deepseek-flash`. With the exam bypass off, focusing the assistant counts
+as leaving the exam window, like any other focus change.
 
 ### Drawing on the GeoGebra canvas
 
-The **Draw in GeoGebra** switch at the top of the chat window lets the assistant
-construct points, lines, circles, polygons and other objects in the GeoGebra
-window. It is on by default; turn it off to keep the assistant read-only. The
-setting is remembered for the next chat window.
+The **pencil button** in the assistant toolbar lets the assistant construct
+points, lines, circles, polygons and other objects in the GeoGebra window. It is
+on by default; turn it off to keep the assistant read-only. The setting is
+remembered for the next assistant view.
 
 When drawing is on, the assistant receives a short description of the objects
 already on the canvas and may reply with a fenced `geogebra` block:
@@ -54,10 +60,10 @@ Circle(A, B)
 ````
 
 After the answer finishes, the desktop shell runs those commands through
-GeoGebra's applet API. The chat shows what was created and offers **Draw again**;
-a failed block shows the error and **Retry**. Commands are limited to 24 per
-answer, validated in the main process, and grouped so the whole construction can
-be undone. Destructive, scripting and file operations (`Delete`, `Execute`,
+GeoGebra's applet API. The assistant shows what was created and offers **Draw
+again**; a failed block shows the error and **Retry**. Commands are limited to 24
+per answer, validated in the main process, and grouped so the whole construction
+can be undone. Destructive, scripting and file operations (`Delete`, `Execute`,
 `SetValue`, `ExportImage`, …) are refused. The bridge only calls GeoGebra's
 command API and never evaluates model output as JavaScript.
 
