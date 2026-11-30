@@ -11,18 +11,6 @@
 <body>
   <div class="app">
     <header class="topbar">
-      <div class="brand">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" focusable="false">
-            <circle cx="12" cy="12" r="9"/>
-            <path d="M7.5 17 12 7l4.5 10Z"/>
-          </svg>
-        </span>
-        <span class="brand-text">
-          <span class="brand-name">AI Assistant</span>
-          <span class="brand-model">GeoGebra</span>
-        </span>
-      </div>
       <div class="topbar-actions">
         <div id="canvas-bar" class="canvas-bar" data-on="true">
           <label class="canvas-toggle" for="drawing-toggle" title="Draw in GeoGebra">
@@ -67,27 +55,7 @@
     </div>
 
     <main id="messages" class="messages" aria-label="Conversation">
-      <section id="empty-state" class="empty-state">
-        <div class="empty-head">
-          <span class="empty-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" focusable="false">
-              <circle cx="12" cy="12" r="9"/>
-              <path d="M7.5 17 12 7l4.5 10Z"/>
-            </svg>
-          </span>
-          <div>
-            <h1>Ask about this construction</h1>
-            <p>Check a step, explain a result, or draw on the canvas.</p>
-          </div>
-        </div>
-        <div class="suggestions" aria-label="Example prompts">
-          <button class="suggestion" type="button" data-prompt="Explain the construction on screen step by step.">Explain this construction</button>
-          <button class="suggestion" type="button" data-prompt="Check my algebra and point out any mistakes.">Check my algebra</button>
-          <button class="suggestion" type="button" data-prompt="Solve this step by step and show the reasoning.">Solve step by step</button>
-          <button class="suggestion" type="button" data-prompt="Explain how the Probability Calculator works and when to use each probability mode.">Probability Calculator</button>
-          <button class="suggestion" type="button" data-prompt="Draw a triangle with vertices A(0, 0), B(4, 0) and C(2, 3) on the canvas.">Draw a triangle</button>
-        </div>
-      </section>
+      <section id="empty-state" class="empty-state"></section>
       <div id="thread" class="thread" hidden></div>
     </main>
 

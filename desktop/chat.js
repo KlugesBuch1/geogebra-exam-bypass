@@ -1307,15 +1307,6 @@
       state.stickToBottom = isNearBottom();
     }, { passive: true });
 
-    document.querySelectorAll('.suggestion').forEach((button) => {
-      button.addEventListener('click', () => {
-        els.prompt.value = button.dataset.prompt || '';
-        autoResize();
-        updateComposerState();
-        els.prompt.focus();
-      });
-    });
-
     document.addEventListener('click', handleLinkClick);
 
     window.addEventListener('beforeunload', () => {

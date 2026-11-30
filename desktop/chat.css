@@ -87,56 +87,12 @@ button {
   background: var(--ggb-chrome);
 }
 
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-}
-
-.brand-mark {
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 4px;
-  background: var(--ggb-primary);
-  color: #fff;
-}
-
-.brand-mark svg,
-.empty-mark svg {
-  display: block;
-}
-
-.brand-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  line-height: 1.05;
-}
-
-.brand-name {
-  color: var(--ggb-text);
-  font-size: 12.5px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.brand-model {
-  color: var(--ggb-muted);
-  font-size: 8.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
 .topbar-actions {
   display: flex;
   align-items: center;
   gap: 2px;
   flex: 0 0 auto;
+  margin-left: auto;
 }
 
 .icon-button {
@@ -341,74 +297,6 @@ button {
   width: 100%;
   max-width: 680px;
   margin: 0 auto;
-}
-
-.empty-state {
-  max-width: 100%;
-  padding: 2px 0 10px;
-}
-
-.empty-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.empty-mark {
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 4px;
-  background: var(--ggb-primary-soft);
-  color: var(--ggb-primary);
-}
-
-.empty-state h1 {
-  margin: 0 0 2px;
-  color: var(--ggb-text);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.25;
-}
-
-.empty-state p {
-  margin: 0;
-  color: var(--ggb-muted);
-  font-size: 11px;
-  line-height: 1.4;
-}
-
-.suggestions {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.suggestion {
-  width: 100%;
-  padding: 6px 8px;
-  border: 1px solid var(--ggb-line);
-  border-radius: 4px;
-  background: var(--ggb-surface);
-  color: var(--ggb-text-soft);
-  font-size: 11px;
-  line-height: 1.3;
-  text-align: left;
-  cursor: pointer;
-}
-
-.suggestion:hover {
-  border-color: var(--ggb-primary);
-  background: var(--ggb-primary-soft);
-  color: var(--ggb-primary-dark);
-}
-
-.suggestion:focus-visible {
-  outline: 2px solid var(--ggb-primary);
-  outline-offset: 1px;
 }
 
 .message {
@@ -985,10 +873,6 @@ button {
     padding-left: 8px;
   }
 
-  .brand-model {
-    display: none;
-  }
-
   .key-hint {
     display: none;
   }
@@ -1008,9 +892,7 @@ button {
     height: 36px;
   }
 
-  .brand-model,
-  .composer-meta,
-  .empty-state p {
+  .composer-meta {
     display: none;
   }
 
