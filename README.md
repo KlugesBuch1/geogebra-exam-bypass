@@ -2,6 +2,10 @@
 
 Unofficial Windows build of GeoGebra Classic 6: Exam mode works as usual, but leaving the window no longer flags the session.
 
+During an exam, press **Ctrl+1** to toggle the bypass. With the bypass on (the
+default), leaving the window is ignored and the exam info shows `Ok`; with it
+off, leaving the window is recorded as usual and the info shows `OK`.
+
 ## Download
 
 [Latest release](https://github.com/KlugesBuch1/geogebra-exam-bypass/releases/latest) — `GeoGebra-Classic-6-win64.zip`, Windows x64.
