@@ -65,6 +65,29 @@ test('unknown reasoning levels are rejected', () => {
   });
 });
 
+test('drawing adds a system prompt with the current canvas', () => {
+  const withoutDrawing = buildRequestBody(MESSAGES, 'high');
+  assert.equal(withoutDrawing.messages.length, 1);
+  assert.deepEqual(withoutDrawing.messages, MESSAGES);
+
+  const withDrawing = buildRequestBody(MESSAGES, 'high', {
+    drawing: true,
+    canvas: [{ name: 'A', type: 'point' }, { name: 'c', type: 'circle' }],
+  });
+  assert.equal(withDrawing.messages.length, 2);
+  assert.equal(withDrawing.messages[0].role, 'system');
+  assert.match(withDrawing.messages[0].content, /geogebra/i);
+  assert.match(withDrawing.messages[0].content, /A \(point\)/);
+  assert.match(withDrawing.messages[0].content, /c \(circle\)/);
+  assert.deepEqual(withDrawing.messages.slice(1), MESSAGES);
+
+  const off = buildRequestBody(MESSAGES, 'high', {
+    drawing: false,
+    canvas: [{ name: 'A', type: 'point' }],
+  });
+  assert.deepEqual(off.messages, MESSAGES);
+});
+
 test('messages must be a non-empty user-ended conversation', () => {
   assert.throws(() => normalizeMessages([]), /no message/i);
   assert.throws(
