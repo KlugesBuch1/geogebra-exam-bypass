@@ -3,7 +3,7 @@
 // End-to-end check for the real desktop shell:
 // - launches desktop/main.js with DS-API-KEY and a local DeepSeek-compatible server
 // - sends Ctrl+3 through the Chrome DevTools protocol
-// - verifies the chat window, IPC streaming, auth header, and reasoning levels
+// - verifies the docked assistant view, IPC streaming, auth header, and reasoning levels
 //
 // Run with: node desktop/test/integration-test.js
 
@@ -230,6 +230,39 @@ async function pressCtrl3(mainInspector) {
   `);
 }
 
+async function chatViewState(mainInspector) {
+  return evaluate(mainInspector, `
+    (() => {
+      const { BrowserWindow } = process.mainModule.require('electron');
+      const windows = BrowserWindow.getAllWindows();
+      const win = windows.find((candidate) =>
+        candidate.webContents.getURL().includes('classic.html'));
+      if (!win) return null;
+      const view = win.contentView.children.find((candidate) =>
+        candidate.webContents && candidate.webContents.getURL().includes('chat.html'));
+      if (!view) return null;
+      return {
+        windowCount: windows.length,
+        bounds: view.getBounds(),
+        visible: typeof view.getVisible === 'function' ? view.getVisible() : true
+      };
+    })()
+  `);
+}
+
+async function algebraDockAnchor(ggbCdp) {
+  return evaluate(ggbCdp, `
+    (() => {
+      const panel = document.querySelector('.algebraPanel');
+      const input = document.querySelector('.avInputItem');
+      if (!panel || !input) return null;
+      const p = panel.getBoundingClientRect();
+      const i = input.getBoundingClientRect();
+      return { x: p.x, y: i.bottom, width: p.width, height: p.bottom - i.bottom };
+    })()
+  `);
+}
+
 async function sendPrompt(cdp, prompt) {
   await evaluate(cdp, `
     (() => {
@@ -399,15 +432,30 @@ async function main() {
     await chatCdp.send('Page.enable');
 
     const title = await evaluate(chatCdp, 'document.title');
-    assert.equal(title, 'DeepSeek V4.1 Flash');
+    assert.equal(title, 'AI Assistant');
     await waitFor('chat status', async () => evaluate(chatCdp,
       "document.getElementById('config-banner').hidden === true"), 6000);
+
+    await waitFor('docked chat view', async () => {
+      const state = await chatViewState(mainInspector);
+      return state && state.visible && state.bounds.height > 0 ? state : false;
+    }, 6000);
+    const dockState = await chatViewState(mainInspector);
+    const anchor = await algebraDockAnchor(ggbCdp);
+    assert.equal(dockState.windowCount, 1, 'the assistant should not be a second window');
+    assert.ok(dockState.bounds.width > 300, `unexpected dock width ${dockState.bounds.width}`);
+    assert.ok(dockState.bounds.height > 100, `unexpected dock height ${dockState.bounds.height}`);
+    assert.ok(Math.abs(dockState.bounds.x - anchor.x) <= 1, 'dock is not aligned with the algebra view');
+    assert.ok(Math.abs(dockState.bounds.width - anchor.width) <= 1, 'dock width does not match the algebra view');
+    assert.ok(Math.abs(dockState.bounds.y - anchor.y) <= 1, 'dock is not below the algebra input');
+    assert.ok(Math.abs(dockState.bounds.height - anchor.height) <= 1, 'dock does not fill the algebra view');
+    console.log('[integration] assistant docked below the algebra input', dockState.bounds);
 
     await clickReasoningUntil(chatCdp, 'High');
     const initialBars = await evaluate(chatCdp,
       "document.querySelectorAll('.reasoning-bars i.on').length");
     assert.equal(initialBars, 2);
-    console.log('[integration] chat window opened, high reasoning selected');
+    console.log('[integration] assistant opened, high reasoning selected');
 
     await sendPrompt(chatCdp, 'What is 2 + 2?');
     const highAnswer = await waitForAnswer(chatCdp, '2 + 2 = 4');
@@ -530,13 +578,29 @@ async function main() {
     }, 10000);
     console.log('[integration] drawing, disabled drawing and manual draw verified');
 
-    console.log('[integration] Ctrl+3 and reasoning levels verified');
+    const finalDock = await chatViewState(mainInspector);
+    const finalAnchor = await algebraDockAnchor(ggbCdp);
+    assert.equal(finalDock.visible, true, 'the dock should stay visible with a longer construction');
+    assert.ok(finalDock.bounds.height >= 120, `dock shrank too far: ${finalDock.bounds.height}`);
+    assert.ok(Math.abs(finalDock.bounds.y - finalAnchor.y) <= 2,
+      'the dock should leave the algebra input visible');
+    console.log('[integration] the dock keeps the algebra input visible', finalDock.bounds);
+
+    console.log('[integration] Ctrl+3 hides and shows the docked assistant');
     await pressCtrl3(mainInspector);
     await sleep(500);
+    const hiddenDock = await chatViewState(mainInspector);
+    assert.equal(hiddenDock.windowCount, 1);
+    assert.equal(hiddenDock.visible, false, 'Ctrl+3 should hide the docked assistant');
+    await pressCtrl3(mainInspector);
+    await sleep(500);
+    const shownDock = await chatViewState(mainInspector);
+    assert.equal(shownDock.windowCount, 1);
+    assert.equal(shownDock.visible, true, 'Ctrl+3 should show the docked assistant again');
     const chatTargets = (await listTargets(debugPort))
       .filter((target) => target.type === 'page' && target.url.includes('chat.html'));
-    assert.equal(chatTargets.length, 1, 'Ctrl+3 should focus, not duplicate, the chat window');
-    console.log('[integration] second Ctrl+3 focuses the existing chat window');
+    assert.equal(chatTargets.length, 1, 'Ctrl+3 should reuse, not duplicate, the assistant view');
+    console.log('[integration] one docked assistant view is reused after hiding');
   } finally {
     if (chatCdp) {
       chatCdp.close();

@@ -1,6 +1,6 @@
 'use strict';
 
-// Launches the real chat window with a mock bridge, checks layout/state, and
+// Launches the assistant page with a mock bridge, checks layout/state, and
 // writes screenshots for visual review. Run with:
 //   desktop/node_modules/.bin/electron desktop/test/chat-ui-test.js
 
@@ -214,6 +214,13 @@ async function main() {
       || drawingSwitch.on.stored !== 'on'
       || !/construct points/.test(drawingSwitch.on.hint)) {
     noteError('drawing switch', 'switch did not turn back on cleanly');
+  }
+
+  console.log('[chat-ui-test] step 2d: exercise the close button');
+  await ok.webContents.executeJavaScript("document.getElementById('close-chat').click(); true;");
+  const closeCalls = await ok.webContents.executeJavaScript('window.aiChat.getCloseCalls()');
+  if (closeCalls !== 1) {
+    noteError('close button', `expected one close call, got ${closeCalls}`);
   }
 
   console.log('[chat-ui-test] step 3: submit prompt');

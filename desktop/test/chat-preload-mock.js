@@ -11,6 +11,7 @@ const listeners = new Set();
 let timers = [];
 let activeId = null;
 let lastRequest = null;
+let closeCalls = 0;
 const drawCalls = [];
 
 function emit(payload) {
@@ -151,6 +152,10 @@ contextBridge.exposeInMainWorld('aiChat', {
     commands: Array.isArray(call && call.commands) ? call.commands.slice() : [],
   })),
   getLastRequest: () => lastRequest,
+  close: () => {
+    closeCalls += 1;
+  },
+  getCloseCalls: () => closeCalls,
   openExternal: () => {},
   onEvent: (callback) => {
     listeners.add(callback);
