@@ -10,6 +10,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const aiChat = require('./ai-chat');
+const drawing = require('./drawing');
 
 const WEB_ROOT = path.join(__dirname, 'war');
 const ENTRY = 'classic.html';
@@ -85,6 +86,7 @@ function startServer(root) {
 }
 
 let chatWin = null;
+let ggbWin = null;
 const activeChatRequests = new Map();
 
 function isChatSender(event) {
@@ -104,6 +106,97 @@ function isCtrl3(input) {
     && !input.shift
     && !input.isAutoRepeat
     && (input.key === '3' || input.code === 'Digit3' || input.code === 'Numpad3');
+}
+
+async function readCanvasSnapshot() {
+  if (!ggbWin || ggbWin.isDestroyed()) {
+    return [];
+  }
+  try {
+    const snapshot = await ggbWin.webContents.executeJavaScript(`(() => {
+      const api = window.ggbApplet;
+      if (!api || typeof api.getAllObjectNames !== 'function') {
+        return [];
+      }
+      const names = api.getAllObjectNames();
+      if (!Array.isArray(names)) {
+        return [];
+      }
+      return names.slice(0, 80).map((name) => ({
+        name: String(name),
+        type: typeof api.getObjectType === 'function' ? String(api.getObjectType(name) || '') : ''
+      }));
+    })()`, true);
+    return Array.isArray(snapshot) ? drawing.normalizeCanvas(snapshot) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function runDrawingCommands(commands) {
+  if (!ggbWin || ggbWin.isDestroyed()) {
+    return { ok: false, error: 'The GeoGebra window is not available.', results: [] };
+  }
+
+  // The commands are embedded as a JSON string literal, so quotes and newlines
+  // in model output cannot break out of the script.
+  const script = `(() => {
+    const commands = ${JSON.stringify(commands)};
+    const api = window.ggbApplet;
+    if (!api || typeof api.evalCommand !== 'function') {
+      return {
+        ok: false,
+        error: 'GeoGebra is still loading. Wait a moment and try again.',
+        results: []
+      };
+    }
+    if (typeof api.setUndoPoint === 'function') {
+      try {
+        api.setUndoPoint();
+      } catch (error) {
+        // Undo support is optional; drawing should still work without it.
+      }
+    }
+    const results = [];
+    for (const command of commands) {
+      const before = typeof api.getAllObjectNames === 'function'
+        ? api.getAllObjectNames()
+        : [];
+      const beforeSet = new Set(Array.isArray(before) ? before : []);
+      let ok = false;
+      let error = '';
+      try {
+        ok = Boolean(api.evalCommand(command));
+      } catch (problem) {
+        error = problem && problem.message
+          ? String(problem.message)
+          : 'GeoGebra rejected this command.';
+      }
+      const after = typeof api.getAllObjectNames === 'function'
+        ? api.getAllObjectNames()
+        : [];
+      const labels = (Array.isArray(after) ? after : [])
+        .filter((name) => !beforeSet.has(name));
+      if (!ok && !error) {
+        error = 'GeoGebra rejected this command.';
+      }
+      results.push({ command, ok, labels, error });
+    }
+    return {
+      ok: results.length > 0 && results.every((result) => result.ok),
+      results
+    };
+  })()`;
+
+  try {
+    const result = await ggbWin.webContents.executeJavaScript(script, true);
+    if (!result || typeof result !== 'object') {
+      return { ok: false, error: 'GeoGebra did not return a result.', results: [] };
+    }
+    return result;
+  } catch {
+    return { ok: false, error: 'Could not draw in the GeoGebra window.', results: [] };
+  }
 }
 
 function openChatWindow(parentWindow) {
@@ -197,6 +290,7 @@ function handleChatStart(event, payload) {
     return;
   }
 
+  const drawingEnabled = payload.drawing === true;
   const controller = new AbortController();
   activeChatRequests.set(id, controller);
   let timedOut = false;
@@ -204,39 +298,46 @@ function handleChatStart(event, payload) {
     timedOut = true;
     controller.abort();
   }, CHAT_TIMEOUT_MS);
+  const send = (chatEvent) => sendChatEvent(sender, { id, ...chatEvent });
 
-  sendChatEvent(sender, { id, type: 'start' });
-  aiChat.streamChatCompletion({
-    messages: payload.messages,
-    effort: payload.effort,
-    apiKey: aiChat.readApiKey(),
-    apiBase: aiChat.readApiBase(),
-    signal: controller.signal,
-    onEvent: (chatEvent) => sendChatEvent(sender, { id, ...chatEvent }),
-  }).then(() => {
-    sendChatEvent(sender, { id, type: 'done' });
-  }).catch((error) => {
-    if (error && error.name === 'AbortError') {
-      if (timedOut) {
-        sendChatEvent(sender, {
-          id,
-          type: 'error',
-          message: 'The response timed out after 10 minutes.',
-        });
-      } else {
-        sendChatEvent(sender, { id, type: 'aborted' });
+  (async () => {
+    try {
+      // The snapshot lets the model build on existing points without guessing
+      // labels. It is only collected when the drawing feature is enabled.
+      const canvas = drawingEnabled ? await readCanvasSnapshot() : [];
+      if (!isChatSender(event)) {
+        return;
       }
-    } else {
-      sendChatEvent(sender, {
-        id,
-        type: 'error',
-        message: error && error.message ? error.message : 'The request failed.',
+      send({ type: 'start' });
+      await aiChat.streamChatCompletion({
+        messages: payload.messages,
+        effort: payload.effort,
+        drawing: drawingEnabled,
+        canvas,
+        apiKey: aiChat.readApiKey(),
+        apiBase: aiChat.readApiBase(),
+        signal: controller.signal,
+        onEvent: send,
       });
+      send({ type: 'done' });
+    } catch (error) {
+      if (error && error.name === 'AbortError') {
+        if (timedOut) {
+          send({ type: 'error', message: 'The response timed out after 10 minutes.' });
+        } else {
+          send({ type: 'aborted' });
+        }
+      } else {
+        send({
+          type: 'error',
+          message: error && error.message ? error.message : 'The request failed.',
+        });
+      }
+    } finally {
+      clearTimeout(timeout);
+      activeChatRequests.delete(id);
     }
-  }).finally(() => {
-    clearTimeout(timeout);
-    activeChatRequests.delete(id);
-  });
+  })();
 }
 
 function handleChatAbort(event, id) {
@@ -259,6 +360,22 @@ function registerChatIpc() {
       model: aiChat.MODEL,
       efforts: aiChat.EFFORT_LEVELS,
     };
+  });
+  ipcMain.handle('ai-chat:draw', async (event, payload) => {
+    if (!isChatSender(event)) {
+      return { ok: false, error: 'This request did not come from the AI window.', results: [] };
+    }
+    let commands;
+    try {
+      commands = drawing.validateDrawRequest(payload);
+    } catch (error) {
+      return {
+        ok: false,
+        error: error && error.message ? error.message : 'The drawing is invalid.',
+        results: [],
+      };
+    }
+    return runDrawingCommands(commands);
   });
   ipcMain.on('ai-chat:start', handleChatStart);
   ipcMain.on('ai-chat:abort', handleChatAbort);
@@ -353,8 +470,10 @@ if (!app.requestSingleInstanceLock()) {
     });
 
     win.once('ready-to-show', () => win.show());
+    ggbWin = win;
     win.on('closed', () => {
       win = null;
+      ggbWin = null;
     });
 
     await win.loadURL(`http://127.0.0.1:${port}/${ENTRY}`);

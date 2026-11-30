@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('aiChat', {
   getStatus: () => ipcRenderer.invoke('ai-chat:status'),
   send: (request) => ipcRenderer.send('ai-chat:start', request),
   abort: (id) => ipcRenderer.send('ai-chat:abort', id),
+  draw: (request) => ipcRenderer.invoke('ai-chat:draw', request),
   openExternal: (url) => ipcRenderer.send('ai-chat:open-external', url),
   onEvent: (callback) => {
     if (typeof callback !== 'function') {
