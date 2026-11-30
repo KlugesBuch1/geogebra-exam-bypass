@@ -380,6 +380,9 @@ async function main() {
         ...process.env,
         'DS-API-KEY': 'test-key-from-env',
         DS_API_BASE: `http://127.0.0.1:${apiPort}`,
+        // Ctrl+3 also switches the machine's radios; leave the real network
+        // alone while the test drives the panel.
+        GGB_DISABLE_NETWORK_TOGGLE: '1',
       },
       stdio: ['ignore', logFd, logFd],
       windowsHide: false,

@@ -12,6 +12,7 @@ const path = require('path');
 const aiChat = require('./ai-chat');
 const dock = require('./dock');
 const drawing = require('./drawing');
+const network = require('./network');
 
 const WEB_ROOT = path.join(__dirname, 'war');
 const ENTRY = 'classic.html';
@@ -91,6 +92,9 @@ let chatOpen = false;
 let chatFocusPending = false;
 let chatDock = null;
 let ggbWin = null;
+// Set once the assistant has brought the network up, so closing the app does
+// not put an untouched machine into airplane mode.
+let chatNetworkUsed = false;
 const activeChatRequests = new Map();
 
 function isChatSender(event) {
@@ -288,6 +292,8 @@ function openChatView() {
   }
   chatOpen = true;
   chatFocusPending = true;
+  chatNetworkUsed = true;
+  network.enable();
   ggbWin.webContents.send('ai-chat:dock-open');
   ggbWin.webContents.send('ai-chat:measure');
   presentChatView();
@@ -297,6 +303,9 @@ function closeChatView() {
   chatOpen = false;
   chatFocusPending = false;
   chatDock = null;
+  if (chatNetworkUsed) {
+    network.disable();
+  }
   if (chatView && !chatView.webContents.isDestroyed()) {
     chatView.setVisible(false);
   }
@@ -539,6 +548,10 @@ if (!app.requestSingleInstanceLock()) {
         controller.abort();
       }
       activeChatRequests.clear();
+      if (chatNetworkUsed) {
+        network.disableNow();
+      }
+      chatNetworkUsed = false;
       chatView = null;
       chatOpen = false;
       chatDock = null;
