@@ -3,6 +3,8 @@
 // DeepSeek chat client for the desktop shell. Kept free of Electron imports so
 // request building, SSE parsing and streaming can be exercised with node:test.
 
+const { buildDrawingPrompt } = require('./drawing');
+
 const MODEL = 'deepseek-flash';
 const EFFORT_LEVELS = ['off', 'low', 'high', 'max'];
 const DEFAULT_API_BASE = 'https://api.deepseek.com';
@@ -76,13 +78,20 @@ function normalizeMessages(raw) {
   return messages;
 }
 
-function buildRequestBody(rawMessages, effort) {
+function buildRequestBody(rawMessages, effort, options = {}) {
   if (!EFFORT_LEVELS.includes(effort)) {
     throw new ChatError('Unknown reasoning level.', 'bad_request');
   }
+  const messages = normalizeMessages(rawMessages);
+  if (options.drawing === true) {
+    messages.unshift({
+      role: 'system',
+      content: buildDrawingPrompt(options.canvas),
+    });
+  }
   const body = {
     model: MODEL,
-    messages: normalizeMessages(rawMessages),
+    messages,
     stream: true,
   };
   if (effort === 'off') {
@@ -189,6 +198,8 @@ async function readErrorDetail(response) {
 async function streamChatCompletion({
   messages,
   effort,
+  drawing = false,
+  canvas = [],
   apiKey,
   apiBase = DEFAULT_API_BASE,
   fetchImpl = globalThis.fetch,
@@ -205,7 +216,7 @@ async function streamChatCompletion({
     throw new ChatError('This Electron build cannot make network requests.', 'network');
   }
 
-  const body = buildRequestBody(messages, effort);
+  const body = buildRequestBody(messages, effort, { drawing, canvas });
   let response;
   try {
     response = await fetchImpl(`${apiBase}/chat/completions`, {
