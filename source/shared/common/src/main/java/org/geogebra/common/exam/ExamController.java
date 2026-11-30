@@ -176,6 +176,13 @@ public final class ExamController {
 	}
 
 	/**
+	 * Remove all recorded cheating events.
+	 */
+	public void clearCheatingEvents() {
+		cheatingEvents.clear();
+	}
+
+	/**
 	 * @return The ExamType if an exam is currently active, or null otherwise.
 	 */
 	public @Nullable ExamType getExamType() {

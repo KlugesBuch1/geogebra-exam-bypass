@@ -69,6 +69,14 @@ public class CheatingEvents {
 	}
 
 	/**
+	 * Remove all recorded events so the exam looks clean again.
+	 */
+	public void clear() {
+		events.clear();
+		isOnWindow = true;
+	}
+
+	/**
 	 * Adds a screen locked event.
 	 */
 	public void addScreenLockedEvent() {
