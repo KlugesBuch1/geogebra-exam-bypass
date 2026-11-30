@@ -4,7 +4,8 @@ Unofficial Windows build of GeoGebra Classic 6: Exam mode works as usual, but le
 
 During an exam, press **Ctrl+1** to toggle the bypass. With the bypass on (the
 default), leaving the window is ignored and the exam info shows `Ok`; with it
-off, leaving the window is recorded as usual and the info shows `OK`.
+off, leaving the window is recorded as usual and the info shows `OK`. Press
+**Ctrl+2** to clear the recorded flags after an accidental leave.
 
 ## Download
 
