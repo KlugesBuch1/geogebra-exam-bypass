@@ -4,14 +4,18 @@
   const EFFORTS = ['off', 'low', 'high', 'max'];
   const EFFORT_LABELS = { off: 'Off', low: 'Low', high: 'High', max: 'Max' };
   const STORAGE_KEY = 'deepseek-reasoning';
+  const DRAWING_KEY = 'deepseek-drawing';
   const MAX_PROMPT = 12000;
   const CHEVRON_SVG = '<svg class="reasoning-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 3 5 5-5 5"/></svg>';
+  const DRAW_ICON_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 20h16"/><path d="m6 16 8.5-8.5a2.1 2.1 0 0 1 3 3L9 19l-4 1z"/><path d="M13 8.5 15.5 11"/></svg>';
 
   const bridge = window.aiChat || null;
+  const drawTools = window.geoDrawing || null;
 
   const state = {
     messages: [],
     effort: loadEffort(),
+    drawing: loadDrawing(),
     model: 'deepseek-flash',
     configured: false,
     streaming: false,
@@ -35,6 +39,9 @@
     reasoning: document.getElementById('reasoning'),
     reasoningValue: document.getElementById('reasoning-value'),
     reasoningBars: Array.from(document.querySelectorAll('.reasoning-bars i')),
+    drawingToggle: document.getElementById('drawing-toggle'),
+    canvasBar: document.getElementById('canvas-bar'),
+    drawingHint: document.getElementById('drawing-hint'),
     newChat: document.getElementById('new-chat'),
     banner: document.getElementById('config-banner'),
     bannerTitle: document.getElementById('config-title'),
@@ -52,6 +59,67 @@
       return EFFORTS.includes(stored) ? stored : 'high';
     } catch {
       return 'high';
+    }
+  }
+
+  function loadDrawing() {
+    try {
+      return localStorage.getItem(DRAWING_KEY) !== 'off';
+    } catch {
+      return true;
+    }
+  }
+
+  function drawingAvailable() {
+    return Boolean(bridge && drawTools && typeof bridge.draw === 'function');
+  }
+
+  function updateModelNote() {
+    const reasoning = EFFORT_LABELS[state.effort].toLowerCase();
+    const drawing = state.drawing && drawingAvailable() ? 'on' : 'off';
+    els.modelNote.textContent = `${state.model} · reasoning ${reasoning} · canvas ${drawing}`;
+  }
+
+  function updateDrawingUI() {
+    const available = drawingAvailable();
+    const enabled = state.drawing && available;
+    if (els.drawingToggle) {
+      els.drawingToggle.checked = enabled;
+      els.drawingToggle.disabled = !available;
+      els.drawingToggle.setAttribute('aria-checked', enabled ? 'true' : 'false');
+    }
+    if (els.canvasBar) {
+      els.canvasBar.dataset.on = enabled ? 'true' : 'false';
+    }
+    if (els.drawingHint) {
+      els.drawingHint.textContent = available
+        ? (enabled
+          ? 'The assistant can construct points, lines and shapes on the canvas.'
+          : 'Drawing is off. The assistant will answer without changing the canvas.')
+        : 'Drawing is unavailable in this build.';
+    }
+    updateModelNote();
+  }
+
+  function setDrawing(enabled, options = {}) {
+    const next = Boolean(enabled && drawingAvailable());
+    const changed = state.drawing !== next;
+    state.drawing = next;
+    try {
+      localStorage.setItem(DRAWING_KEY, next ? 'on' : 'off');
+    } catch {
+      // The preference simply does not persist when storage is unavailable.
+    }
+    updateDrawingUI();
+    if (changed) {
+      for (const message of state.messages) {
+        if (message.role === 'assistant') {
+          decorateDrawBlocks(message);
+        }
+      }
+    }
+    if (changed && options.announce) {
+      showToast(next ? 'Drawing in GeoGebra enabled.' : 'Drawing in GeoGebra disabled.');
     }
   }
 
@@ -87,7 +155,7 @@
     for (let i = 0; i < els.reasoningBars.length; i += 1) {
       els.reasoningBars[i].classList.toggle('on', i < index);
     }
-    els.modelNote.textContent = `${state.model} · reasoning ${label.toLowerCase()}`;
+    updateModelNote();
   }
 
   function setEffort(effort) {
@@ -205,6 +273,7 @@
     }
 
     updateReasoningUI();
+    updateDrawingUI();
     updateComposerState();
     els.prompt.focus();
   }
@@ -255,6 +324,7 @@
     if (message.role === 'user') {
       const article = document.createElement('article');
       article.className = 'message message-user';
+      article.__chatMessage = message;
       const bubble = document.createElement('div');
       bubble.className = 'bubble';
       bubble.textContent = message.content;
@@ -264,6 +334,7 @@
 
     const article = document.createElement('article');
     article.className = 'message message-assistant';
+    article.__chatMessage = message;
     if (message.status === 'streaming') {
       article.dataset.streaming = 'true';
     }
@@ -408,6 +479,7 @@
       view.answer.hidden = true;
       showError(message, view);
     }
+    decorateDrawBlocks(message);
   }
 
   function addTools(message, view) {
@@ -449,6 +521,7 @@
       renderTarget = null;
       if (target && target.view) {
         renderMarkdown(target.view.answer, target.content);
+        decorateDrawBlocks(target);
       }
     });
   }
@@ -461,6 +534,7 @@
     }
     if (message.view) {
       renderMarkdown(message.view.answer, message.content);
+      decorateDrawBlocks(message);
     }
   }
 
@@ -566,6 +640,9 @@
     }
 
     state.activeAssistant = null;
+    if (status === 'done' && message.content) {
+      maybeAutoDraw(message).catch(() => {});
+    }
     updateComposerState();
     scrollToBottom();
     els.prompt.focus();
@@ -638,6 +715,7 @@
     state.messages.push(user);
     appendMessage(user);
 
+    const drawing = state.drawing && drawingAvailable();
     const assistant = {
       role: 'assistant',
       content: '',
@@ -645,6 +723,9 @@
       error: '',
       status: 'streaming',
       effort: state.effort,
+      drawing,
+      drawResults: [],
+      autoDrawStarted: false,
       startedAt: performance.now(),
       endedAt: 0,
       reasoningUserToggled: false,
@@ -668,6 +749,7 @@
       bridge.send({
         id: state.requestId,
         effort: state.effort,
+        drawing,
         messages: history,
       });
     } catch {
@@ -803,6 +885,246 @@
     }
   }
 
+  function summarizeDrawResult(result) {
+    const results = Array.isArray(result.results) ? result.results : [];
+    const labels = [];
+    let failed = 0;
+    for (const item of results) {
+      if (item && item.ok) {
+        for (const label of Array.isArray(item.labels) ? item.labels : []) {
+          if (typeof label === 'string' && label && !labels.includes(label)) {
+            labels.push(label);
+          }
+        }
+      } else {
+        failed += 1;
+      }
+    }
+    return { labels, failed, total: results.length, results };
+  }
+
+  function formatLabelList(labels) {
+    if (!Array.isArray(labels) || labels.length === 0) {
+      return '';
+    }
+    const shown = labels.slice(0, 8);
+    return labels.length > 8
+      ? `${shown.join(', ')} +${labels.length - 8} more`
+      : shown.join(', ');
+  }
+
+  function decorateDrawBlocks(message) {
+    const view = message && message.view;
+    if (!view || !drawTools) {
+      return;
+    }
+    const nodes = Array.from(view.answer.querySelectorAll('.draw-block'));
+    if (nodes.length === 0) {
+      return;
+    }
+    const blocks = drawTools.extractGeoGebraBlocks(message.content);
+    const results = Array.isArray(message.drawResults) ? message.drawResults : [];
+
+    nodes.forEach((node, index) => {
+      const status = node.querySelector('.draw-status');
+      const action = node.querySelector('.draw-action');
+      if (!status || !action) {
+        return;
+      }
+      const result = results[index];
+      const complete = Boolean(blocks[index]);
+      let stateName = 'idle';
+      let text = '';
+      let actionLabel = '';
+      let commandError = '';
+
+      if (result && result.state === 'running') {
+        stateName = 'running';
+        text = 'Drawing on the canvas…';
+        actionLabel = '';
+      } else if (result && result.state === 'done') {
+        const summary = summarizeDrawResult(result);
+        const labelsText = formatLabelList(summary.labels);
+        commandError = summary.failed > 0
+          ? (summary.results.find((item) => item && !item.ok) || {}).command || ''
+          : '';
+        if (summary.failed === 0) {
+          stateName = 'done';
+          text = labelsText
+            ? `Drew ${labelsText}`
+            : 'Applied to the canvas.';
+        } else if (summary.labels.length > 0) {
+          stateName = 'error';
+          text = `Drew ${labelsText} · ${summary.failed} of ${summary.total} commands failed`;
+        } else {
+          stateName = 'error';
+          text = `${summary.failed} of ${summary.total} command${summary.total === 1 ? '' : 's'} failed`;
+        }
+        actionLabel = 'Draw again';
+      } else if (result && result.state === 'error') {
+        stateName = 'error';
+        text = result.error || 'Could not draw this in GeoGebra.';
+        actionLabel = 'Retry';
+      } else if (!complete) {
+        text = message.status === 'streaming'
+          ? 'Waiting for the block to finish…'
+          : 'This GeoGebra block is incomplete.';
+      } else if (message.status === 'aborted') {
+        text = 'Not drawn — the response was stopped.';
+        actionLabel = 'Draw';
+      } else if (message.status === 'error') {
+        text = 'Not drawn.';
+        actionLabel = 'Draw';
+      } else if (!state.drawing || !drawingAvailable()) {
+        stateName = 'off';
+        text = message.status === 'streaming'
+          ? 'Drawing is off. This block will not be applied.'
+          : 'Drawing is off.';
+        actionLabel = message.status === 'streaming' ? '' : 'Turn on & draw';
+      } else if (message.status === 'streaming') {
+        text = 'Ready to draw when the answer is complete.';
+      } else {
+        text = 'Ready to draw.';
+        actionLabel = 'Draw';
+      }
+
+      node.dataset.state = stateName;
+      node.title = commandError;
+      status.textContent = text;
+      if (actionLabel && bridge) {
+        action.hidden = false;
+        action.textContent = actionLabel;
+        action.dataset.blockIndex = String(index);
+        action.disabled = Boolean(result && result.state === 'running');
+      } else {
+        action.hidden = true;
+        action.disabled = false;
+      }
+    });
+  }
+
+  async function runBlockDrawing(message, index, options = {}) {
+    if (!bridge || !drawTools || !message || message.role !== 'assistant') {
+      return;
+    }
+    if (!Array.isArray(message.drawResults)) {
+      message.drawResults = [];
+    }
+    const current = message.drawResults[index];
+    if (current && current.state === 'running') {
+      return;
+    }
+    const blocks = drawTools.extractGeoGebraBlocks(message.content);
+    const block = blocks[index];
+    if (!block) {
+      return;
+    }
+
+    if (options.manual && !state.drawing) {
+      setDrawing(true, { announce: true });
+    }
+    if (!state.drawing || !drawingAvailable()) {
+      decorateDrawBlocks(message);
+      return;
+    }
+
+    const validation = drawTools.validateCommands(block.commands);
+    if (!validation.ok) {
+      message.drawResults[index] = { state: 'error', error: validation.error };
+      decorateDrawBlocks(message);
+      if (options.manual) {
+        showToast(validation.error);
+      }
+      return;
+    }
+
+    if (!state.messages.includes(message)) {
+      return;
+    }
+    message.drawResults[index] = { state: 'running' };
+    decorateDrawBlocks(message);
+
+    let response;
+    try {
+      response = await bridge.draw({ commands: validation.commands });
+    } catch {
+      response = { ok: false, error: 'Could not reach the GeoGebra window.', results: [] };
+    }
+
+    if (response && Array.isArray(response.results) && response.results.length > 0) {
+      message.drawResults[index] = { state: 'done', results: response.results };
+    } else {
+      message.drawResults[index] = {
+        state: 'error',
+        error: (response && response.error) || 'GeoGebra could not draw this.',
+      };
+    }
+
+    decorateDrawBlocks(message);
+    scrollToBottom();
+
+    if (options.manual) {
+      const result = message.drawResults[index];
+      if (result.state === 'done') {
+        const summary = summarizeDrawResult(result);
+        const labelsText = formatLabelList(summary.labels);
+        if (labelsText) {
+          showToast(`Drew ${labelsText} in GeoGebra.`);
+        } else {
+          showToast('Sent the construction to GeoGebra.');
+        }
+      } else {
+        showToast(result.error);
+      }
+    }
+  }
+
+  async function maybeAutoDraw(message) {
+    if (!message || message.autoDrawStarted || !bridge || !drawTools) {
+      return;
+    }
+    if (message.status !== 'done' || !message.drawing
+        || !state.drawing || !drawingAvailable()) {
+      decorateDrawBlocks(message);
+      return;
+    }
+    const blocks = drawTools.extractGeoGebraBlocks(message.content);
+    if (blocks.length === 0) {
+      return;
+    }
+
+    message.autoDrawStarted = true;
+    for (let i = 0; i < blocks.length; i += 1) {
+      if (!state.messages.includes(message) || !state.drawing || !drawingAvailable()) {
+        break;
+      }
+      await runBlockDrawing(message, i, { auto: true });
+    }
+    decorateDrawBlocks(message);
+  }
+
+  function handleDrawAction(event) {
+    const target = event.target;
+    if (!(target instanceof Element)) {
+      return;
+    }
+    const button = target.closest('.draw-action');
+    if (!button || button.hidden) {
+      return;
+    }
+    event.preventDefault();
+    const article = button.closest('.message-assistant');
+    const message = article && article.__chatMessage;
+    if (!message) {
+      return;
+    }
+    const index = Number(button.dataset.blockIndex);
+    if (!Number.isInteger(index) || index < 0) {
+      return;
+    }
+    runBlockDrawing(message, index, { manual: true }).catch(() => {});
+  }
+
   function isBlockStart(line) {
     return /^\s*$/.test(line)
       || /^\s*```/.test(line)
@@ -843,7 +1165,38 @@
         const code = document.createElement('code');
         code.textContent = codeLines.join('\n');
         pre.append(code);
-        container.append(pre);
+
+        if (language.toLowerCase() === 'geogebra') {
+          const block = document.createElement('div');
+          block.className = 'draw-block';
+
+          const head = document.createElement('div');
+          head.className = 'draw-head';
+
+          const icon = document.createElement('span');
+          icon.className = 'draw-icon';
+          icon.setAttribute('aria-hidden', 'true');
+          icon.innerHTML = DRAW_ICON_SVG;
+
+          const label = document.createElement('span');
+          label.className = 'draw-label';
+          label.textContent = 'GeoGebra';
+
+          const status = document.createElement('span');
+          status.className = 'draw-status';
+          status.setAttribute('aria-live', 'polite');
+
+          const action = document.createElement('button');
+          action.type = 'button';
+          action.className = 'draw-action';
+          action.hidden = true;
+
+          head.append(icon, label, status, action);
+          block.append(head, pre);
+          container.append(block);
+        } else {
+          container.append(pre);
+        }
         continue;
       }
 
@@ -928,6 +1281,12 @@
 
     els.reasoning.addEventListener('click', cycleEffort);
     els.newChat.addEventListener('click', startNewChat);
+    if (els.drawingToggle) {
+      els.drawingToggle.addEventListener('change', () => {
+        setDrawing(els.drawingToggle.checked, { announce: true });
+      });
+    }
+    els.thread.addEventListener('click', handleDrawAction);
 
     els.messages.addEventListener('scroll', () => {
       state.stickToBottom = isNearBottom();
@@ -954,6 +1313,7 @@
   function init() {
     bindEvents();
     updateReasoningUI();
+    updateDrawingUI();
     updateComposerState();
     autoResize();
     connect();

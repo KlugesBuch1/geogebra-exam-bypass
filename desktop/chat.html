@@ -32,6 +32,24 @@
       </div>
     </header>
 
+    <div id="canvas-bar" class="canvas-bar" data-on="true">
+      <span class="canvas-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+          <path d="M4 20h16"/>
+          <path d="m6 16 8.5-8.5a2.1 2.1 0 0 1 3 3L9 19l-4 1z"/>
+          <path d="M13 8.5 15.5 11"/>
+        </svg>
+      </span>
+      <span class="canvas-text">
+        <span class="canvas-title">Draw in GeoGebra</span>
+        <span id="drawing-hint" class="canvas-hint">The assistant can construct points, lines and shapes on the canvas.</span>
+      </span>
+      <label class="switch" for="drawing-toggle">
+        <input id="drawing-toggle" type="checkbox" role="switch" aria-label="Draw in GeoGebra" aria-describedby="drawing-hint">
+        <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+      </label>
+    </div>
+
     <div id="config-banner" class="banner" role="alert" hidden>
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true" focusable="false">
         <path d="M12 8v5M12 16.5v.01"/>
@@ -57,6 +75,7 @@
           <button class="suggestion" type="button" data-prompt="Explain the construction on screen step by step.">Explain this construction</button>
           <button class="suggestion" type="button" data-prompt="Check my algebra and point out any mistakes.">Check my algebra</button>
           <button class="suggestion" type="button" data-prompt="Solve this step by step and show the reasoning.">Solve step by step</button>
+          <button class="suggestion" type="button" data-prompt="Draw a triangle with vertices A(0, 0), B(4, 0) and C(2, 3) on the canvas.">Draw a triangle</button>
         </div>
       </section>
       <div id="thread" class="thread" hidden></div>
@@ -83,6 +102,7 @@
       </div>
     </footer>
   </div>
+  <script src="drawing.js"></script>
   <script src="chat.js"></script>
 </body>
 </html>

@@ -241,6 +241,127 @@ button {
   outline-offset: 2px;
 }
 
+/* Drawing switch */
+
+.canvas-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 14px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: 0 1px 1px rgba(23, 26, 23, 0.03);
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.canvas-bar[data-on="true"] {
+  border-color: rgba(31, 111, 92, 0.38);
+  background: linear-gradient(180deg, #fffdf7 0%, #f1f6ef 100%);
+}
+
+.canvas-icon {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--surface-sunken);
+  color: var(--muted);
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.canvas-bar[data-on="true"] .canvas-icon {
+  background: rgba(31, 111, 92, 0.12);
+  color: var(--accent);
+}
+
+.canvas-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.canvas-title {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.canvas-hint {
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.switch {
+  position: relative;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 24px;
+  cursor: pointer;
+}
+
+.switch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.switch-track {
+  display: block;
+  width: 38px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--line-strong);
+  pointer-events: none;
+  transition: background-color 160ms ease;
+}
+
+.switch-thumb {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: 3px;
+  border-radius: 50%;
+  background: #fffdf7;
+  box-shadow: 0 1px 2px rgba(23, 26, 23, 0.28);
+  transition: transform 160ms ease;
+}
+
+.switch input:checked + .switch-track {
+  background: var(--accent);
+}
+
+.switch input:checked + .switch-track .switch-thumb {
+  transform: translateX(16px);
+}
+
+.switch input:focus-visible + .switch-track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.switch input:disabled {
+  cursor: not-allowed;
+}
+
+.switch input:disabled + .switch-track {
+  opacity: 0.45;
+}
+
 /* Configuration banner */
 
 .banner {
@@ -582,6 +703,119 @@ button {
   white-space: pre;
 }
 
+/* Drawing block */
+
+.draw-block {
+  margin: 8px 0 10px;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  transition: border-color 160ms ease;
+}
+
+.draw-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 6px 4px 9px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-sunken);
+  color: var(--ink-soft);
+  font-size: 10.5px;
+}
+
+.draw-icon {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+
+.draw-label {
+  flex: 0 0 auto;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+.draw-status {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.draw-action {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 9.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.draw-action:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.draw-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.draw-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.draw-block pre {
+  margin: 0;
+  border-radius: 0;
+}
+
+.draw-block[data-state="done"] {
+  border-color: rgba(31, 111, 92, 0.45);
+}
+
+.draw-block[data-state="done"] .draw-status {
+  color: var(--accent);
+}
+
+.draw-block[data-state="error"] {
+  border-color: rgba(163, 74, 38, 0.45);
+}
+
+.draw-block[data-state="error"] .draw-status {
+  color: var(--warm);
+}
+
+.draw-block[data-state="running"] .draw-status {
+  color: var(--accent);
+}
+
+.draw-block[data-state="running"] .draw-status::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 1px;
+  animation: draw-pulse 1s ease-in-out infinite;
+}
+
+@keyframes draw-pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+
 .answer blockquote {
   margin: 8px 0;
   padding-left: 10px;
@@ -832,6 +1066,11 @@ button {
 @media (max-width: 430px) {
   .topbar {
     padding: 9px 12px;
+  }
+
+  .canvas-bar {
+    margin-left: 12px;
+    margin-right: 12px;
   }
 
   .empty-state h1 {
