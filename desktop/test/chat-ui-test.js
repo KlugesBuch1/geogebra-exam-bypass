@@ -216,48 +216,6 @@ async function main() {
     noteError('drawing switch', 'switch did not turn back on cleanly');
   }
 
-  console.log('[chat-ui-test] step 2d: exercise the transparency slider');
-  const transparency = await ok.webContents.executeJavaScript(`
-    (() => {
-      const slider = document.getElementById('transparency');
-      const label = document.getElementById('transparency-value');
-      const bar = document.querySelector('.opacity-bar');
-      const snapshot = () => ({
-        value: slider.value,
-        label: label.textContent,
-        fill: slider.style.getPropertyValue('--fill'),
-        on: bar.dataset.on,
-        stored: localStorage.getItem('deepseek-transparency'),
-        calls: window.aiChat.getOpacityCalls()
-      });
-      const before = snapshot();
-      slider.value = '40';
-      slider.dispatchEvent(new Event('input', { bubbles: true }));
-      const changed = snapshot();
-      slider.dispatchEvent(new Event('change', { bubbles: true }));
-      slider.value = '0';
-      slider.dispatchEvent(new Event('input', { bubbles: true }));
-      return { before, changed, reset: snapshot() };
-    })()
-  `);
-  console.log('[chat-ui-test] transparency slider', transparency);
-  if (transparency.before.value !== '0' || transparency.before.label !== '0%'
-      || transparency.before.on !== 'false'
-      || Math.abs(transparency.before.calls.at(-1) - 1) > 1e-9) {
-    noteError('transparency slider', 'slider did not start opaque');
-  }
-  if (transparency.changed.value !== '40' || transparency.changed.label !== '40%'
-      || transparency.changed.fill !== '50%' || transparency.changed.on !== 'true'
-      || transparency.changed.stored !== '40'
-      || Math.abs(transparency.changed.calls.at(-1) - 0.6) > 1e-9) {
-    noteError('transparency slider', 'slider did not apply 40% transparency');
-  }
-  if (transparency.reset.value !== '0' || transparency.reset.label !== '0%'
-      || transparency.reset.on !== 'false'
-      || Math.abs(transparency.reset.calls.at(-1) - 1) > 1e-9) {
-    noteError('transparency slider', 'slider did not return to opaque');
-  }
-
   console.log('[chat-ui-test] step 3: submit prompt');
   await submitPrompt(ok, 'Why is the sum of one and one two?');
   console.log('[chat-ui-test] step 4: wait for streamed answer');

@@ -409,54 +409,6 @@ async function main() {
     assert.equal(initialBars, 2);
     console.log('[integration] chat window opened, high reasoning selected');
 
-    console.log('[integration] transparency slider');
-    await evaluate(chatCdp, `
-      (() => {
-        const slider = document.getElementById('transparency');
-        slider.value = '50';
-        slider.dispatchEvent(new Event('input', { bubbles: true }));
-        return true;
-      })()
-    `);
-    await sleep(150);
-    const fadedOpacity = await evaluate(mainInspector, `
-      (() => {
-        const { BrowserWindow } = process.mainModule.require('electron');
-        const win = BrowserWindow.getAllWindows().find((candidate) =>
-          candidate.webContents.getURL().includes('chat.html'));
-        return win ? win.getOpacity() : null;
-      })()
-    `);
-    assert.ok(Math.abs(fadedOpacity - 0.5) < 0.01, `expected 0.5 opacity, got ${fadedOpacity}`);
-    assert.equal(
-      await evaluate(chatCdp, "localStorage.getItem('deepseek-transparency')"),
-      '50'
-    );
-    assert.equal(
-      await evaluate(chatCdp, "document.getElementById('transparency-value').textContent"),
-      '50%'
-    );
-
-    await evaluate(chatCdp, `
-      (() => {
-        const slider = document.getElementById('transparency');
-        slider.value = '0';
-        slider.dispatchEvent(new Event('input', { bubbles: true }));
-        return true;
-      })()
-    `);
-    await sleep(150);
-    const opaqueOpacity = await evaluate(mainInspector, `
-      (() => {
-        const { BrowserWindow } = process.mainModule.require('electron');
-        const win = BrowserWindow.getAllWindows().find((candidate) =>
-          candidate.webContents.getURL().includes('chat.html'));
-        return win ? win.getOpacity() : null;
-      })()
-    `);
-    assert.ok(Math.abs(opaqueOpacity - 1) < 0.01, `expected opaque window, got ${opaqueOpacity}`);
-    console.log('[integration] transparency applied and remembered');
-
     await sendPrompt(chatCdp, 'What is 2 + 2?');
     const highAnswer = await waitForAnswer(chatCdp, '2 + 2 = 4');
     assert.match(highAnswer.meta, /High reasoning/);

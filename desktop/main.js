@@ -19,7 +19,6 @@ const CHAT_TITLE = 'DeepSeek V4.1 Flash';
 const CHAT_PAGE = path.join(__dirname, 'chat.html');
 const CHAT_PRELOAD = path.join(__dirname, 'chat-preload.js');
 const CHAT_TIMEOUT_MS = 10 * 60 * 1000;
-const MIN_CHAT_OPACITY = 0.2;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -351,21 +350,6 @@ function handleChatAbort(event, id) {
   }
 }
 
-function handleChatOpacity(event, value) {
-  if (!isChatSender(event)) {
-    return;
-  }
-  const opacity = Number(value);
-  if (!Number.isFinite(opacity)) {
-    return;
-  }
-  try {
-    chatWin.setOpacity(Math.min(1, Math.max(MIN_CHAT_OPACITY, opacity)));
-  } catch {
-    // Window opacity is not supported on every platform.
-  }
-}
-
 function registerChatIpc() {
   ipcMain.handle('ai-chat:status', (event) => {
     if (!isChatSender(event)) {
@@ -395,7 +379,6 @@ function registerChatIpc() {
   });
   ipcMain.on('ai-chat:start', handleChatStart);
   ipcMain.on('ai-chat:abort', handleChatAbort);
-  ipcMain.on('ai-chat:opacity', handleChatOpacity);
   ipcMain.on('ai-chat:open-external', (event, url) => {
     if (isChatSender(event) && typeof url === 'string' && /^https?:\/\//i.test(url)) {
       shell.openExternal(url);
