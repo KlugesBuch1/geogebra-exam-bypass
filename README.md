@@ -35,6 +35,13 @@ sending is disabled. Requests go to `https://api.deepseek.com/chat/completions`
 with the model `deepseek-flash`. With the exam bypass off, opening the chat
 counts as leaving the exam window, like any other focus change.
 
+### Window transparency
+
+The **Transparency** slider under the drawing switch fades the whole chat
+window so the GeoGebra window stays visible behind it. It runs from 0%
+(opaque) to 80%, and the setting is remembered for the next chat window. The
+window still receives clicks and keystrokes at every setting.
+
 ### Drawing on the GeoGebra canvas
 
 The **Draw in GeoGebra** switch at the top of the chat window lets the assistant
