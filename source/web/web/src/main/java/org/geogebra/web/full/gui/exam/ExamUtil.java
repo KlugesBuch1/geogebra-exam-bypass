@@ -137,7 +137,10 @@ public final class ExamUtil {
 	}
 
 	private static boolean isBypassShortcut(KeyboardEvent event) {
-		return event.ctrlKey && !event.altKey && !event.shiftKey
+		return event.ctrlKey
+				&& !event.altKey
+				&& !event.shiftKey
+				&& !event.repeat
 				&& ("Digit1".equals(event.code) || "Numpad1".equals(event.code));
 	}
 
