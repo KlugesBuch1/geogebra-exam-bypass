@@ -4,6 +4,7 @@
 // request building, SSE parsing and streaming can be exercised with node:test.
 
 const { buildDrawingPrompt } = require('./drawing');
+const { buildProbabilityPrompt } = require('./probability');
 
 const MODEL = 'deepseek-flash';
 const EFFORT_LEVELS = ['off', 'low', 'high', 'max'];
@@ -78,17 +79,23 @@ function normalizeMessages(raw) {
   return messages;
 }
 
+function buildSystemPrompt(options) {
+  const parts = [buildProbabilityPrompt()];
+  if (options.drawing === true) {
+    parts.push(buildDrawingPrompt(options.canvas));
+  }
+  return parts.join('\n\n');
+}
+
 function buildRequestBody(rawMessages, effort, options = {}) {
   if (!EFFORT_LEVELS.includes(effort)) {
     throw new ChatError('Unknown reasoning level.', 'bad_request');
   }
   const messages = normalizeMessages(rawMessages);
-  if (options.drawing === true) {
-    messages.unshift({
-      role: 'system',
-      content: buildDrawingPrompt(options.canvas),
-    });
-  }
+  messages.unshift({
+    role: 'system',
+    content: buildSystemPrompt(options),
+  });
   const body = {
     model: MODEL,
     messages,
@@ -285,6 +292,7 @@ module.exports = {
   EFFORT_LEVELS,
   MODEL,
   buildRequestBody,
+  buildSystemPrompt,
   createSseParser,
   normalizeMessages,
   readApiBase,
