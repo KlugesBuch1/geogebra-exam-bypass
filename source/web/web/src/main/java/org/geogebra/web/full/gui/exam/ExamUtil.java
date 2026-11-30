@@ -182,9 +182,15 @@ public final class ExamUtil {
 	public static String status(AppW appW) {
 		SuiteScope suiteScope = GlobalScope.getSuiteScope(appW);
 		ExamController examController = suiteScope != null ? suiteScope.examController : null;
-		return appW.getLocalization().getMenu("exam_menu_entry") + ": "
-				+ (examController != null && examController.isCheating()
-						? appW.getLocalization().getMenu("exam_alert")
-						: appW.getLocalization().getMenu("OK"));
+		// Lowercase k marks the bypass as active; the stock status uses "OK".
+		String state;
+		if (bypassEnabled) {
+			state = "Ok";
+		} else if (examController != null && examController.isCheating()) {
+			state = appW.getLocalization().getMenu("exam_alert");
+		} else {
+			state = appW.getLocalization().getMenu("OK");
+		}
+		return appW.getLocalization().getMenu("exam_menu_entry") + ": " + state;
 	}
 }
