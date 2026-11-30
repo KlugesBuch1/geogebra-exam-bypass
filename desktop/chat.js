@@ -25,6 +25,7 @@
     toastTimer: null,
     stickToBottom: true,
     unsubscribe: null,
+    unsubscribeFocus: null,
   };
 
   const els = {
@@ -43,6 +44,7 @@
     canvasBar: document.getElementById('canvas-bar'),
     drawingHint: document.getElementById('drawing-hint'),
     newChat: document.getElementById('new-chat'),
+    closeChat: document.getElementById('close-chat'),
     banner: document.getElementById('config-banner'),
     bannerTitle: document.getElementById('config-title'),
     bannerDetail: document.getElementById('config-detail'),
@@ -90,6 +92,7 @@
     }
     if (els.canvasBar) {
       els.canvasBar.dataset.on = enabled ? 'true' : 'false';
+      els.canvasBar.title = enabled ? 'Draw in GeoGebra: on' : 'Draw in GeoGebra: off';
     }
     if (els.drawingHint) {
       els.drawingHint.textContent = available
@@ -265,6 +268,11 @@
         );
       }
       state.unsubscribe = bridge.onEvent(receiveEvent);
+      if (typeof bridge.onFocus === 'function') {
+        state.unsubscribeFocus = bridge.onFocus(() => {
+          els.prompt.focus();
+        });
+      }
     } catch {
       showBanner(
         'Could not read the configuration',
@@ -1281,6 +1289,13 @@
 
     els.reasoning.addEventListener('click', cycleEffort);
     els.newChat.addEventListener('click', startNewChat);
+    if (els.closeChat) {
+      els.closeChat.addEventListener('click', () => {
+        if (bridge && typeof bridge.close === 'function') {
+          bridge.close();
+        }
+      });
+    }
     if (els.drawingToggle) {
       els.drawingToggle.addEventListener('change', () => {
         setDrawing(els.drawingToggle.checked, { announce: true });
@@ -1306,6 +1321,9 @@
     window.addEventListener('beforeunload', () => {
       if (state.unsubscribe) {
         state.unsubscribe();
+      }
+      if (state.unsubscribeFocus) {
+        state.unsubscribeFocus();
       }
     });
   }

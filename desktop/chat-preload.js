@@ -9,7 +9,16 @@ contextBridge.exposeInMainWorld('aiChat', {
   send: (request) => ipcRenderer.send('ai-chat:start', request),
   abort: (id) => ipcRenderer.send('ai-chat:abort', id),
   draw: (request) => ipcRenderer.invoke('ai-chat:draw', request),
+  close: () => ipcRenderer.send('ai-chat:close'),
   openExternal: (url) => ipcRenderer.send('ai-chat:open-external', url),
+  onFocus: (callback) => {
+    if (typeof callback !== 'function') {
+      return () => {};
+    }
+    const listener = () => callback();
+    ipcRenderer.on('ai-chat:focus', listener);
+    return () => ipcRenderer.removeListener('ai-chat:focus', listener);
+  },
   onEvent: (callback) => {
     if (typeof callback !== 'function') {
       return () => {};

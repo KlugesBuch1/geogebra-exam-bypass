@@ -5,19 +5,20 @@
 // file:// breaks that, so this shell runs a loopback static server over the
 // compiled `war/` directory and points a BrowserWindow at classic.html.
 
-const { app, BrowserWindow, Menu, ipcMain, screen, shell } = require('electron');
+const { app, BrowserWindow, Menu, WebContentsView, ipcMain, screen, shell } = require('electron');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const aiChat = require('./ai-chat');
+const dock = require('./dock');
 const drawing = require('./drawing');
 
 const WEB_ROOT = path.join(__dirname, 'war');
 const ENTRY = 'classic.html';
 const WINDOW_TITLE = 'GeoGebra Classic';
-const CHAT_TITLE = 'DeepSeek V4.1 Flash';
 const CHAT_PAGE = path.join(__dirname, 'chat.html');
 const CHAT_PRELOAD = path.join(__dirname, 'chat-preload.js');
+const GGB_PRELOAD = path.join(__dirname, 'ggb-preload.js');
 const CHAT_TIMEOUT_MS = 10 * 60 * 1000;
 
 const MIME = {
@@ -85,12 +86,19 @@ function startServer(root) {
   });
 }
 
-let chatWin = null;
+let chatView = null;
+let chatOpen = false;
+let chatFocusPending = false;
+let chatDock = null;
 let ggbWin = null;
 const activeChatRequests = new Map();
 
 function isChatSender(event) {
-  return Boolean(chatWin && !chatWin.isDestroyed() && event.sender === chatWin.webContents);
+  return Boolean(
+    chatView
+    && !chatView.webContents.isDestroyed()
+    && event.sender === chatView.webContents
+  );
 }
 
 function sendChatEvent(sender, payload) {
@@ -199,44 +207,46 @@ async function runDrawingCommands(commands) {
   }
 }
 
-function openChatWindow(parentWindow) {
-  if (chatWin && !chatWin.isDestroyed()) {
-    if (chatWin.isMinimized()) {
-      chatWin.restore();
-    }
-    chatWin.show();
-    chatWin.focus();
-    return;
+function contentSize() {
+  if (!ggbWin || ggbWin.isDestroyed()) {
+    return null;
+  }
+  const [width, height] = ggbWin.getContentSize();
+  return { width, height };
+}
+
+function positionChatView() {
+  if (!chatView || chatView.webContents.isDestroyed()) {
+    return false;
+  }
+  const bounds = dock.dockBounds(chatDock, contentSize());
+  if (!chatOpen || !bounds || bounds.height < dock.MIN_DOCK_HEIGHT) {
+    chatView.setVisible(false);
+    return false;
+  }
+  chatView.setBounds(bounds);
+  chatView.setVisible(true);
+  return true;
+}
+
+function presentChatView() {
+  const visible = positionChatView();
+  if (visible && chatFocusPending && chatView) {
+    chatFocusPending = false;
+    chatView.webContents.focus();
+    chatView.webContents.send('ai-chat:focus');
+  }
+}
+
+function createChatView() {
+  if (chatView && !chatView.webContents.isDestroyed()) {
+    return chatView;
+  }
+  if (!ggbWin || ggbWin.isDestroyed()) {
+    return null;
   }
 
-  const parent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : null;
-  const display = parent
-    ? screen.getDisplayMatching(parent.getBounds())
-    : screen.getPrimaryDisplay();
-  const area = display.workArea;
-  const width = Math.min(500, Math.max(360, area.width - 24));
-  const height = Math.min(760, Math.max(480, area.height - 24));
-  const parentBounds = parent ? parent.getBounds() : null;
-  const x = parentBounds
-    ? Math.min(area.x + area.width - width - 16, parentBounds.x + parentBounds.width - width - 16)
-    : Math.round(area.x + (area.width - width) / 2);
-  const y = parentBounds
-    ? Math.min(area.y + area.height - height - 16, Math.max(area.y + 16, parentBounds.y + 48))
-    : Math.round(area.y + (area.height - height) / 2);
-
-  chatWin = new BrowserWindow({
-    x: Math.round(x),
-    y: Math.round(y),
-    width,
-    height,
-    minWidth: 360,
-    minHeight: 480,
-    parent: parent || undefined,
-    title: CHAT_TITLE,
-    backgroundColor: '#f5f2e9',
-    show: false,
-    autoHideMenuBar: true,
-    fullscreenable: false,
+  chatView = new WebContentsView({
     webPreferences: {
       preload: CHAT_PRELOAD,
       contextIsolation: true,
@@ -245,35 +255,77 @@ function openChatWindow(parentWindow) {
       spellcheck: true,
     },
   });
+  chatView.setVisible(false);
+  ggbWin.contentView.addChildView(chatView);
 
-  chatWin.setMenuBarVisibility(false);
-  chatWin.on('page-title-updated', (event) => event.preventDefault());
-  chatWin.webContents.setWindowOpenHandler(({ url }) => {
+  chatView.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) {
       shell.openExternal(url);
     }
     return { action: 'deny' };
   });
-  chatWin.webContents.on('will-navigate', (event) => event.preventDefault());
-  chatWin.webContents.on('before-input-event', (event, input) => {
+  chatView.webContents.on('will-navigate', (event) => event.preventDefault());
+  chatView.webContents.on('before-input-event', (event, input) => {
     if (isCtrl3(input)) {
       event.preventDefault();
-      openChatWindow(parent);
+      closeChatView();
     }
   });
-  chatWin.once('ready-to-show', () => {
-    if (chatWin && !chatWin.isDestroyed()) {
-      chatWin.show();
-    }
-  });
-  chatWin.on('closed', () => {
-    for (const controller of activeChatRequests.values()) {
-      controller.abort();
-    }
-    activeChatRequests.clear();
-    chatWin = null;
-  });
-  chatWin.loadFile(CHAT_PAGE);
+  chatView.webContents.on('did-finish-load', presentChatView);
+  chatView.webContents.loadFile(CHAT_PAGE);
+  return chatView;
+}
+
+function openChatView() {
+  if (!ggbWin || ggbWin.isDestroyed()) {
+    return;
+  }
+  if (!chatView || chatView.webContents.isDestroyed()) {
+    createChatView();
+  }
+  if (!chatView) {
+    return;
+  }
+  chatOpen = true;
+  chatFocusPending = true;
+  ggbWin.webContents.send('ai-chat:dock-open');
+  ggbWin.webContents.send('ai-chat:measure');
+  presentChatView();
+}
+
+function closeChatView() {
+  chatOpen = false;
+  chatFocusPending = false;
+  chatDock = null;
+  if (chatView && !chatView.webContents.isDestroyed()) {
+    chatView.setVisible(false);
+  }
+  if (ggbWin && !ggbWin.isDestroyed()) {
+    ggbWin.webContents.send('ai-chat:dock-close');
+    ggbWin.webContents.focus();
+  }
+}
+
+function toggleChatView() {
+  if (chatOpen) {
+    closeChatView();
+  } else {
+    openChatView();
+  }
+}
+
+function handleChatClose(event) {
+  if (isChatSender(event)) {
+    closeChatView();
+  }
+}
+
+function handleDockRect(event, anchor) {
+  if (!ggbWin || ggbWin.isDestroyed() || event.sender !== ggbWin.webContents) {
+    return;
+  }
+  chatDock = anchor && typeof anchor === 'object' ? anchor : null;
+  presentChatView();
 }
 
 function handleChatStart(event, payload) {
@@ -379,6 +431,8 @@ function registerChatIpc() {
   });
   ipcMain.on('ai-chat:start', handleChatStart);
   ipcMain.on('ai-chat:abort', handleChatAbort);
+  ipcMain.on('ai-chat:close', handleChatClose);
+  ipcMain.on('ai-chat:dock-rect', handleDockRect);
   ipcMain.on('ai-chat:open-external', (event, url) => {
     if (isChatSender(event) && typeof url === 'string' && /^https?:\/\//i.test(url)) {
       shell.openExternal(url);
@@ -437,6 +491,7 @@ if (!app.requestSingleInstanceLock()) {
       show: false,
       ...(fs.existsSync(iconPath) ? { icon: iconPath } : {}),
       webPreferences: {
+        preload: GGB_PRELOAD,
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
@@ -447,11 +502,19 @@ if (!app.requestSingleInstanceLock()) {
     // desktop app rather than "Classic - GeoGebra".
     win.on('page-title-updated', (e) => e.preventDefault());
 
-    // Ctrl+3 opens the AI sidekick; it stays available inside and outside exam mode.
+    // Ctrl+3 shows or hides the assistant docked below the Algebra input. It
+    // stays available inside and outside exam mode.
     win.webContents.on('before-input-event', (event, input) => {
       if (isCtrl3(input)) {
         event.preventDefault();
-        openChatWindow(win);
+        toggleChatView();
+      }
+    });
+    win.on('resize', presentChatView);
+    win.webContents.on('did-finish-load', () => {
+      if (chatOpen) {
+        win.webContents.send('ai-chat:dock-open');
+        win.webContents.send('ai-chat:measure');
       }
     });
 
@@ -472,6 +535,13 @@ if (!app.requestSingleInstanceLock()) {
     win.once('ready-to-show', () => win.show());
     ggbWin = win;
     win.on('closed', () => {
+      for (const controller of activeChatRequests.values()) {
+        controller.abort();
+      }
+      activeChatRequests.clear();
+      chatView = null;
+      chatOpen = false;
+      chatDock = null;
       win = null;
       ggbWin = null;
     });
