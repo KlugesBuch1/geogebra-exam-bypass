@@ -298,6 +298,19 @@ public final class GGWToolBar extends Composite
 		}
 	}
 
+	/**
+	 * Clear the red exam style and restore the timer label colors.
+	 */
+	public void resetExamStyle() {
+		ExamUtil.makeRed(getElement(), false);
+		elemental2.dom.Element element = Js.uncheckedCast(getElement());
+		NodeList<elemental2.dom.Element> timerElements =
+				element.querySelectorAll(".rightButtonPanel .timer");
+		for (int i = 0; i < timerElements.length; i++) {
+			Objects.requireNonNull((HTMLElement) timerElements.getAt(i)).style.removeProperty("color");
+		}
+	}
+
 	// Undo, redo, open, menu (and exam mode)
 	private void addRightButtonPanel() {
 

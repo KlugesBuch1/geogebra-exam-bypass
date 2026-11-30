@@ -21,6 +21,8 @@ import org.geogebra.common.exam.ExamController;
 import org.geogebra.common.ownership.GlobalScope;
 import org.geogebra.common.ownership.SuiteScope;
 import org.geogebra.common.util.StringUtil;
+import org.geogebra.web.full.gui.GuiManagerW;
+import org.geogebra.web.full.gui.app.GGWToolBar;
 import org.geogebra.web.html5.Browser;
 import org.geogebra.web.html5.GeoGebraGlobal;
 import org.geogebra.web.html5.gui.util.Dom;
@@ -39,7 +41,7 @@ public final class ExamUtil {
 	private AppW app;
 	private static boolean examModeRunning = false;
 	private static boolean bypassEnabled = true;
-	private static boolean bypassShortcutInstalled = false;
+	private static boolean shortcutsInstalled = false;
 	private final ExamController examController;
 
 	/**
@@ -65,7 +67,7 @@ public final class ExamUtil {
 		if (hasExternalSecurityCheck(app)) {
 			return;
 		}
-		installBypassShortcut();
+		installExamShortcuts();
 		if (tabletMode) {
 			app.getGlobalHandlers().addEventListener(DomGlobal.document, "visibilitychange", (e) -> {
 				if (Js.isTruthy(DomGlobal.document.hidden)) {
@@ -116,32 +118,50 @@ public final class ExamUtil {
 		}
 	}
 
-	private void installBypassShortcut() {
-		if (bypassShortcutInstalled) {
+	private void installExamShortcuts() {
+		if (shortcutsInstalled) {
 			return;
 		}
-		bypassShortcutInstalled = true;
-		// Capture phase: this wins over the stock Ctrl+1 (reset fonts) and still
-		// fires while a text field has focus.
+		shortcutsInstalled = true;
+		// Capture phase: these win over the stock Ctrl+1 and Ctrl+2 shortcuts and
+		// still fire while a text field has focus.
 		DomGlobal.window.addEventListener(
 				"keydown",
 				event -> {
 					KeyboardEvent keyEvent = Js.uncheckedCast(event);
-					if (examController.isExamActive() && isBypassShortcut(keyEvent)) {
-						bypassEnabled = !bypassEnabled;
-						event.preventDefault();
-						event.stopPropagation();
+					if (!examController.isExamActive()) {
+						return;
 					}
+					if (isCtrlDigit(keyEvent, "Digit1", "Numpad1")) {
+						bypassEnabled = !bypassEnabled;
+					} else if (isCtrlDigit(keyEvent, "Digit2", "Numpad2")) {
+						clearCheatingFlags();
+					} else {
+						return;
+					}
+					event.preventDefault();
+					event.stopPropagation();
 				},
 				true);
 	}
 
-	private static boolean isBypassShortcut(KeyboardEvent event) {
+	private void clearCheatingFlags() {
+		examController.clearCheatingEvents();
+		if (app.getGuiManager() instanceof GuiManagerW guiManager) {
+			GGWToolBar toolbar = guiManager.getToolbarPanel();
+			if (toolbar != null) {
+				toolbar.resetExamStyle();
+			}
+			guiManager.updateUnbundledToolbarStyle();
+		}
+	}
+
+	private static boolean isCtrlDigit(KeyboardEvent event, String digit, String numpad) {
 		return event.ctrlKey
 				&& !event.altKey
 				&& !event.shiftKey
 				&& !event.repeat
-				&& ("Digit1".equals(event.code) || "Numpad1".equals(event.code));
+				&& (digit.equals(event.code) || numpad.equals(event.code));
 	}
 
 	/**
