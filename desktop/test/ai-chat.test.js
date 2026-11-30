@@ -65,18 +65,26 @@ test('unknown reasoning levels are rejected', () => {
   });
 });
 
-test('drawing adds a system prompt with the current canvas', () => {
+test('the probability calculator prompt is always included', () => {
   const withoutDrawing = buildRequestBody(MESSAGES, 'high');
-  assert.equal(withoutDrawing.messages.length, 1);
-  assert.deepEqual(withoutDrawing.messages, MESSAGES);
+  assert.equal(withoutDrawing.messages.length, 2);
+  assert.equal(withoutDrawing.messages[0].role, 'system');
+  assert.match(withoutDrawing.messages[0].content, /Probability Calculator/);
+  assert.match(withoutDrawing.messages[0].content, /Interval/);
+  assert.match(withoutDrawing.messages[0].content, /BinomialDist/);
+  assert.doesNotMatch(withoutDrawing.messages[0].content, /```geogebra/);
+  assert.deepEqual(withoutDrawing.messages.slice(1), MESSAGES);
+});
 
+test('drawing appends the canvas contract to the system prompt', () => {
   const withDrawing = buildRequestBody(MESSAGES, 'high', {
     drawing: true,
     canvas: [{ name: 'A', type: 'point' }, { name: 'c', type: 'circle' }],
   });
   assert.equal(withDrawing.messages.length, 2);
   assert.equal(withDrawing.messages[0].role, 'system');
-  assert.match(withDrawing.messages[0].content, /geogebra/i);
+  assert.match(withDrawing.messages[0].content, /Probability Calculator/);
+  assert.match(withDrawing.messages[0].content, /```geogebra/);
   assert.match(withDrawing.messages[0].content, /A \(point\)/);
   assert.match(withDrawing.messages[0].content, /c \(circle\)/);
   assert.deepEqual(withDrawing.messages.slice(1), MESSAGES);
@@ -85,7 +93,10 @@ test('drawing adds a system prompt with the current canvas', () => {
     drawing: false,
     canvas: [{ name: 'A', type: 'point' }],
   });
-  assert.deepEqual(off.messages, MESSAGES);
+  assert.equal(off.messages[0].role, 'system');
+  assert.match(off.messages[0].content, /Probability Calculator/);
+  assert.doesNotMatch(off.messages[0].content, /A \(point\)/);
+  assert.deepEqual(off.messages.slice(1), MESSAGES);
 });
 
 test('messages must be a non-empty user-ended conversation', () => {
@@ -182,7 +193,9 @@ test('streamChatCompletion sends the right request and emits streamed text', asy
   assert.equal(requestOptions.headers.Accept, 'text/event-stream');
   const body = JSON.parse(requestOptions.body);
   assert.equal(body.model, 'deepseek-flash');
-  assert.deepEqual(body.messages, MESSAGES);
+  assert.equal(body.messages[0].role, 'system');
+  assert.match(body.messages[0].content, /Probability Calculator/);
+  assert.deepEqual(body.messages.slice(1), MESSAGES);
   assert.deepEqual(body.thinking, { type: 'enabled' });
   assert.equal(body.reasoning_effort, 'high');
 

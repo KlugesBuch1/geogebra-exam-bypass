@@ -470,6 +470,9 @@ async function main() {
     assert.deepEqual(highRequest.body.thinking, { type: 'enabled' });
     assert.equal(highRequest.body.reasoning_effort, 'high');
     assert.equal(highRequest.body.stream, true);
+    assert.equal(highRequest.body.messages[0].role, 'system');
+    assert.match(highRequest.body.messages[0].content, /Probability Calculator/);
+    assert.match(highRequest.body.messages[0].content, /```geogebra/);
     assert.equal(highRequest.body.messages.at(-1).content, 'What is 2 + 2?');
 
     const { data } = await chatCdp.send('Page.captureScreenshot', {
@@ -524,7 +527,8 @@ async function main() {
     await waitFor('fourth DeepSeek request', () => requests.length === 4);
     const drawRequest = requests[3];
     assert.equal(drawRequest.body.messages[0].role, 'system');
-    assert.match(drawRequest.body.messages[0].content, /geogebra/i);
+    assert.match(drawRequest.body.messages[0].content, /Probability Calculator/);
+    assert.match(drawRequest.body.messages[0].content, /```geogebra/);
     assert.equal(
       drawRequest.body.messages.at(-1).content,
       'Draw a triangle with vertices A, B and C.'
@@ -546,10 +550,12 @@ async function main() {
 
     await waitFor('fifth DeepSeek request', () => requests.length === 5);
     const noDrawRequest = requests[4];
-    assert.equal(noDrawRequest.body.messages[0].role, 'user');
+    assert.equal(noDrawRequest.body.messages[0].role, 'system');
+    assert.match(noDrawRequest.body.messages[0].content, /Probability Calculator/);
+    assert.doesNotMatch(noDrawRequest.body.messages[0].content, /```geogebra/);
     assert.equal(
-      noDrawRequest.body.messages.some((message) => message.role === 'system'),
-      false
+      noDrawRequest.body.messages.at(-1).content,
+      'Draw a square.'
     );
 
     await evaluate(chatCdp, `
