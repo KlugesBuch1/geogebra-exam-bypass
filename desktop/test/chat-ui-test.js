@@ -178,6 +178,44 @@ async function main() {
     noteError('reasoning button', 'aria-label does not describe the current effort');
   }
 
+  console.log('[chat-ui-test] step 2c: exercise the drawing switch');
+  const drawingSwitch = await ok.webContents.executeJavaScript(`
+    (() => {
+      const toggle = document.getElementById('drawing-toggle');
+      const bar = document.getElementById('canvas-bar');
+      const hint = document.getElementById('drawing-hint');
+      const snapshot = () => ({
+        checked: toggle.checked,
+        ariaChecked: toggle.getAttribute('aria-checked'),
+        on: bar.dataset.on,
+        stored: localStorage.getItem('deepseek-drawing'),
+        hint: hint.textContent
+      });
+      const before = snapshot();
+      toggle.click();
+      const off = snapshot();
+      toggle.click();
+      const on = snapshot();
+      return { before, off, on };
+    })()
+  `);
+  console.log('[chat-ui-test] drawing switch', drawingSwitch);
+  if (!drawingSwitch.before.checked || drawingSwitch.before.on !== 'true'
+      || drawingSwitch.before.ariaChecked !== 'true') {
+    noteError('drawing switch', 'switch was not on by default');
+  }
+  if (drawingSwitch.off.checked || drawingSwitch.off.on !== 'false'
+      || drawingSwitch.off.ariaChecked !== 'false'
+      || drawingSwitch.off.stored !== 'off'
+      || !/Drawing is off/.test(drawingSwitch.off.hint)) {
+    noteError('drawing switch', 'switch did not turn off cleanly');
+  }
+  if (!drawingSwitch.on.checked || drawingSwitch.on.on !== 'true'
+      || drawingSwitch.on.stored !== 'on'
+      || !/construct points/.test(drawingSwitch.on.hint)) {
+    noteError('drawing switch', 'switch did not turn back on cleanly');
+  }
+
   console.log('[chat-ui-test] step 3: submit prompt');
   await submitPrompt(ok, 'Why is the sum of one and one two?');
   console.log('[chat-ui-test] step 4: wait for streamed answer');
@@ -276,6 +314,122 @@ async function main() {
     noteError('stop button', 'partial answer was not kept');
   }
   await capture(ok, 'chat-stopped-500.png');
+
+  console.log('[chat-ui-test] step 6: automatic drawing');
+  await ok.webContents.executeJavaScript("document.getElementById('new-chat').click(); true;");
+  await ok.webContents.executeJavaScript("window.aiChat.setMockScenario('draw'); true;");
+  await ok.webContents.executeJavaScript(`
+    (() => {
+      const toggle = document.getElementById('drawing-toggle');
+      if (!toggle.checked) toggle.click();
+      return true;
+    })()
+  `);
+  await submitPrompt(ok, 'Draw a triangle with base four and height three.');
+  await wait(1500);
+  const autoDraw = await ok.webContents.executeJavaScript(`(() => {
+    const block = document.querySelector('.draw-block');
+    const calls = window.aiChat.getDrawCalls();
+    const last = window.aiChat.getLastRequest();
+    return {
+      checked: document.getElementById('drawing-toggle').checked,
+      status: block ? block.querySelector('.draw-status').textContent : '',
+      state: block ? block.dataset.state : '',
+      action: block ? block.querySelector('.draw-action').textContent : '',
+      actionHidden: block ? block.querySelector('.draw-action').hidden : null,
+      calls: calls.map((call) => call.commands),
+      drawingFlag: last ? last.drawing : null,
+      meta: document.getElementById('model-note').textContent
+    };
+  })()`);
+  console.log('[chat-ui-test] automatic drawing state', autoDraw);
+  if (autoDraw.calls.length !== 1) {
+    noteError('automatic drawing', `expected one drawing call, got ${autoDraw.calls.length}`);
+  }
+  if (!autoDraw.calls[0] || autoDraw.calls[0].length !== 4) {
+    noteError('automatic drawing', 'unexpected commands reached the bridge');
+  }
+  if (autoDraw.state !== 'done' || !/Drew A, B, C/.test(autoDraw.status)) {
+    noteError('automatic drawing', `unexpected result: ${JSON.stringify(autoDraw)}`);
+  }
+  if (autoDraw.actionHidden !== false || autoDraw.action !== 'Draw again') {
+    noteError('automatic drawing', 'redraw action was not offered');
+  }
+  if (autoDraw.drawingFlag !== true || !/canvas on/.test(autoDraw.meta)) {
+    noteError('automatic drawing', 'the request did not advertise drawing');
+  }
+  await capture(ok, 'chat-draw-500.png');
+
+  console.log('[chat-ui-test] step 7: switch off and manual draw');
+  await ok.webContents.executeJavaScript("document.getElementById('new-chat').click(); true;");
+  await ok.webContents.executeJavaScript("window.aiChat.setMockScenario('draw'); true;");
+  await ok.webContents.executeJavaScript("document.getElementById('drawing-toggle').click(); true;");
+  await submitPrompt(ok, 'Draw another triangle.');
+  await wait(1400);
+  const offDraw = await ok.webContents.executeJavaScript(`(() => {
+    const block = document.querySelector('.draw-block');
+    const calls = window.aiChat.getDrawCalls();
+    const last = window.aiChat.getLastRequest();
+    return {
+      checked: document.getElementById('drawing-toggle').checked,
+      status: block ? block.querySelector('.draw-status').textContent : '',
+      state: block ? block.dataset.state : '',
+      action: block ? block.querySelector('.draw-action').textContent : '',
+      callCount: calls.length,
+      drawingFlag: last ? last.drawing : null
+    };
+  })()`);
+  console.log('[chat-ui-test] drawing off state', offDraw);
+  if (offDraw.checked || offDraw.drawingFlag !== false) {
+    noteError('drawing off', 'the request still advertised drawing');
+  }
+  if (offDraw.callCount !== 1) {
+    noteError('drawing off', 'commands were drawn while the switch was off');
+  }
+  if (offDraw.state !== 'off' || offDraw.status !== 'Drawing is off.'
+      || offDraw.action !== 'Turn on & draw') {
+    noteError('drawing off', `unexpected block state: ${JSON.stringify(offDraw)}`);
+  }
+
+  await ok.webContents.executeJavaScript("document.querySelector('.draw-action').click(); true;");
+  await wait(500);
+  const manualDraw = await ok.webContents.executeJavaScript(`(() => {
+    const block = document.querySelector('.draw-block');
+    const calls = window.aiChat.getDrawCalls();
+    return {
+      checked: document.getElementById('drawing-toggle').checked,
+      status: block ? block.querySelector('.draw-status').textContent : '',
+      state: block ? block.dataset.state : '',
+      callCount: calls.length
+    };
+  })()`);
+  console.log('[chat-ui-test] manual drawing state', manualDraw);
+  if (!manualDraw.checked || manualDraw.callCount !== 2) {
+    noteError('manual drawing', 'turning on the switch did not draw the block');
+  }
+  if (manualDraw.state !== 'done' || !/Drew A, B, C/.test(manualDraw.status)) {
+    noteError('manual drawing', `unexpected result: ${JSON.stringify(manualDraw)}`);
+  }
+
+  console.log('[chat-ui-test] step 8: drawing failure state');
+  await ok.webContents.executeJavaScript("document.getElementById('new-chat').click(); true;");
+  await ok.webContents.executeJavaScript("window.aiChat.setMockScenario('draw-fail'); true;");
+  await submitPrompt(ok, 'Draw a triangle again.');
+  await wait(1400);
+  const failedDraw = await ok.webContents.executeJavaScript(`(() => {
+    const block = document.querySelector('.draw-block');
+    return {
+      status: block ? block.querySelector('.draw-status').textContent : '',
+      state: block ? block.dataset.state : '',
+      action: block ? block.querySelector('.draw-action').textContent : ''
+    };
+  })()`);
+  console.log('[chat-ui-test] failed drawing state', failedDraw);
+  if (failedDraw.state !== 'error' || failedDraw.action !== 'Retry'
+      || !/rejected the drawing/.test(failedDraw.status)) {
+    noteError('failed drawing', `unexpected failure state: ${JSON.stringify(failedDraw)}`);
+  }
+
   ok.destroy();
 
   const missing = await createChatWindow(500, 620, 'missing');

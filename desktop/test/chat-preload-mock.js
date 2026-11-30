@@ -10,6 +10,8 @@ let scenario = scenarioArg ? scenarioArg.split('=')[1] : 'ok';
 const listeners = new Set();
 let timers = [];
 let activeId = null;
+let lastRequest = null;
+const drawCalls = [];
 
 function emit(payload) {
   for (const listener of listeners) {
@@ -57,6 +59,31 @@ function streamAnswer(id) {
   schedule(delay, () => emit({ id, type: 'done' }));
 }
 
+function streamDrawAnswer(id) {
+  const answer = [
+    'Here is the triangle.\n\n',
+    '```geogebra\nA = (0, 0)\nB = (4, 0)\nC = (2, 3)\nPolygon(A, B, C)\n```\n\n',
+    'It has a 4-unit base and a height of 3.',
+  ];
+
+  let delay = 20;
+  schedule(delay, () => emit({ id, type: 'start' }));
+  delay += 55;
+  schedule(delay, () => emit({
+    id,
+    type: 'reasoning',
+    text: 'Place the three vertices, then connect them into a polygon. ',
+  }));
+  for (const text of answer) {
+    delay += 55;
+    schedule(delay, () => emit({ id, type: 'content', text }));
+  }
+  delay += 40;
+  schedule(delay, () => emit({ id, type: 'finish', reason: 'stop' }));
+  delay += 20;
+  schedule(delay, () => emit({ id, type: 'done' }));
+}
+
 contextBridge.exposeInMainWorld('aiChat', {
   getStatus: async () => ({
     configured: scenario !== 'missing',
@@ -65,6 +92,7 @@ contextBridge.exposeInMainWorld('aiChat', {
   }),
   send: (request) => {
     activeId = request.id;
+    lastRequest = request;
     clearTimers();
     if (scenario === 'error') {
       schedule(180, () => emit({
@@ -92,12 +120,37 @@ contextBridge.exposeInMainWorld('aiChat', {
       schedule(5000, () => emit({ id: request.id, type: 'done' }));
       return;
     }
+    if (scenario === 'draw' || scenario === 'draw-fail') {
+      streamDrawAnswer(request.id);
+      return;
+    }
     streamAnswer(request.id);
   },
   abort: (id) => {
     clearTimers();
     schedule(0, () => emit({ id: id || activeId, type: 'aborted' }));
   },
+  draw: async (request) => {
+    drawCalls.push(request);
+    if (scenario === 'draw-fail') {
+      return { ok: false, error: 'GeoGebra rejected the drawing.', results: [] };
+    }
+    const commands = Array.isArray(request && request.commands) ? request.commands : [];
+    const results = commands.map((command) => {
+      const label = /^([A-Za-z][A-Za-z0-9_]*)\s*=/.exec(command);
+      return {
+        command,
+        ok: true,
+        labels: label ? [label[1]] : [],
+        error: '',
+      };
+    });
+    return { ok: true, results };
+  },
+  getDrawCalls: () => drawCalls.map((call) => ({
+    commands: Array.isArray(call && call.commands) ? call.commands.slice() : [],
+  })),
+  getLastRequest: () => lastRequest,
   openExternal: () => {},
   onEvent: (callback) => {
     listeners.add(callback);
