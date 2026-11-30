@@ -1,0 +1,423 @@
+'use strict';
+
+// End-to-end check for the real desktop shell:
+// - launches desktop/main.js with DS-API-KEY and a local DeepSeek-compatible server
+// - sends Ctrl+3 through the Chrome DevTools protocol
+// - verifies the chat window, IPC streaming, auth header, and reasoning levels
+//
+// Run with: node desktop/test/integration-test.js
+
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const http = require('http');
+const path = require('path');
+const { spawn, spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..', '..');
+const DESKTOP = path.join(ROOT, 'desktop');
+const ELECTRON = path.join(DESKTOP, 'node_modules', 'electron', 'dist', 'electron.exe');
+const APP_EXE = process.env.GGB_APP_EXE || ELECTRON;
+const APP_ARGS = process.env.GGB_APP_EXE ? [] : [DESKTOP];
+const OUT_DIR = path.join(ROOT, '.pandacode', 'progress-shots');
+const SCREENSHOT = path.join(OUT_DIR, 'chat-integration.png');
+const APP_LOG = path.join(OUT_DIR, 'chat-integration-app.log');
+
+const requests = [];
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function waitFor(label, check, timeoutMs = 12000, intervalMs = 150) {
+  return (async () => {
+    const deadline = Date.now() + timeoutMs;
+    let lastError = null;
+    while (Date.now() < deadline) {
+      try {
+        const result = await check();
+        if (result) {
+          return result;
+        }
+      } catch (error) {
+        lastError = error;
+      }
+      await sleep(intervalMs);
+    }
+    throw new Error(`timed out waiting for ${label}${lastError ? `: ${lastError.message}` : ''}`);
+  })();
+}
+
+function startMockServer() {
+  const server = http.createServer((req, res) => {
+    if (req.method !== 'POST' || req.url !== '/chat/completions') {
+      res.writeHead(404, { 'Content-Type': 'text/plain' }).end('not found');
+      return;
+    }
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk;
+    });
+    req.on('end', () => {
+      let body;
+      try {
+        body = JSON.parse(raw);
+      } catch {
+        res.writeHead(400).end('bad json');
+        return;
+      }
+      requests.push({ headers: req.headers, body });
+      const withReasoning = body.thinking && body.thinking.type === 'enabled';
+
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        Connection: 'keep-alive',
+      });
+      const send = (payload) => res.write(`data: ${JSON.stringify(payload)}\n\n`);
+
+      if (withReasoning) {
+        send({ choices: [{ delta: { reasoning_content: 'Two plus two is four. ' } }] });
+        setTimeout(() => send({
+          choices: [{ delta: { reasoning_content: 'The sum is a single number.' } }],
+        }), 70);
+      }
+      setTimeout(() => send({
+        choices: [{ delta: { content: '**2 + 2 = 4**' } }],
+      }), 140);
+      setTimeout(() => send({
+        choices: [{ delta: { content: '\n\nThe result is `4`.' } }],
+      }), 210);
+      setTimeout(() => send({
+        choices: [{ delta: {}, finish_reason: 'stop' }],
+      }), 270);
+      setTimeout(() => {
+        res.write('data: [DONE]\n\n');
+        res.end();
+      }, 310);
+    });
+  });
+
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      resolve({ server, port: server.address().port });
+    });
+  });
+}
+
+function connectCdp(wsUrl) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(wsUrl);
+    const pending = new Map();
+    let nextId = 0;
+    const timer = setTimeout(() => reject(new Error('CDP connect timed out')), 5000);
+
+    ws.addEventListener('open', () => {
+      clearTimeout(timer);
+      resolve({
+        send(method, params = {}) {
+          return new Promise((res, rej) => {
+            const id = ++nextId;
+            pending.set(id, { res, rej });
+            ws.send(JSON.stringify({ id, method, params }));
+          });
+        },
+        close() {
+          ws.close();
+        },
+      });
+    });
+    ws.addEventListener('message', (event) => {
+      const message = JSON.parse(event.data);
+      if (!message.id || !pending.has(message.id)) {
+        return;
+      }
+      const { res, rej } = pending.get(message.id);
+      pending.delete(message.id);
+      if (message.error) {
+        rej(new Error(`${message.error.message} (${message.error.code})`));
+      } else {
+        res(message.result);
+      }
+    });
+    ws.addEventListener('error', () => {
+      clearTimeout(timer);
+      reject(new Error('CDP websocket error'));
+    });
+  });
+}
+
+async function listTargets(debugPort) {
+  const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
+  if (!response.ok) {
+    throw new Error(`devtools list returned ${response.status}`);
+  }
+  return response.json();
+}
+
+async function waitForTarget(debugPort, predicate, label) {
+  return waitFor(label, async () => {
+    const targets = await listTargets(debugPort);
+    return targets.find(predicate) || false;
+  });
+}
+
+async function evaluate(cdp, expression) {
+  const result = await cdp.send('Runtime.evaluate', {
+    expression,
+    returnByValue: true,
+    awaitPromise: true,
+  });
+  if (result.exceptionDetails) {
+    const details = result.exceptionDetails;
+    const description = details.exception && details.exception.description;
+    throw new Error(description || details.text || 'evaluation failed');
+  }
+  return result.result.value;
+}
+
+async function pressCtrl3(mainInspector) {
+  // Synthetic CDP key events bypass Electron's before-input-event; sending the
+  // key through webContents exercises the same path as a real Ctrl+3 press.
+  await evaluate(mainInspector, `
+    (() => {
+      const { BrowserWindow } = process.mainModule.require('electron');
+      const win = BrowserWindow.getAllWindows().find((candidate) =>
+        candidate.webContents.getURL().includes('classic.html'));
+      if (!win) throw new Error('GeoGebra window not found');
+      win.focus();
+      win.webContents.focus();
+      win.webContents.sendInputEvent({
+        type: 'keyDown',
+        keyCode: '3',
+        modifiers: ['control']
+      });
+      win.webContents.sendInputEvent({
+        type: 'keyUp',
+        keyCode: '3',
+        modifiers: ['control']
+      });
+      return true;
+    })()
+  `);
+}
+
+async function sendPrompt(cdp, prompt) {
+  await evaluate(cdp, `
+    (() => {
+      const input = document.getElementById('prompt');
+      input.value = ${JSON.stringify(prompt)};
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('composer').requestSubmit();
+      return true;
+    })()
+  `);
+}
+
+async function lastAssistant(cdp) {
+  return evaluate(cdp, `
+    (() => {
+      const all = Array.from(document.querySelectorAll('.message-assistant'));
+      const last = all[all.length - 1];
+      if (!last) return { count: all.length };
+      return {
+        count: all.length,
+        streaming: last.dataset.streaming === 'true',
+        answer: last.querySelector('.answer').innerText,
+        reasoning: last.querySelector('.reasoning-text').textContent,
+        reasoningHidden: last.querySelector('.reasoning-block').hidden,
+        meta: last.querySelector('.message-meta').textContent,
+        error: last.querySelector('.error-box:not([hidden])')
+          ? last.querySelector('.error-box').innerText
+          : ''
+      };
+    })()
+  `);
+}
+
+async function waitForAnswer(cdp, expected) {
+  return waitFor(`answer containing ${expected}`, async () => {
+    const state = await lastAssistant(cdp);
+    if (state.error) {
+      throw new Error(`chat error: ${state.error}`);
+    }
+    return state.answer && state.answer.includes(expected) && !state.streaming ? state : false;
+  }, 15000);
+}
+
+async function clickReasoningUntil(cdp, label) {
+  for (let i = 0; i < 4; i += 1) {
+    const value = await evaluate(cdp, "document.getElementById('reasoning-value').textContent");
+    if (value === label) {
+      return value;
+    }
+    await evaluate(cdp, "document.getElementById('reasoning').click(); true");
+    await sleep(80);
+  }
+  return evaluate(cdp, "document.getElementById('reasoning-value').textContent");
+}
+
+async function main() {
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+  if (!fs.existsSync(APP_EXE)) {
+    throw new Error(`Electron runtime missing: ${APP_EXE}`);
+  }
+
+  const { server, port: apiPort } = await startMockServer();
+  const debugPort = 9300 + Math.floor(Math.random() * 300);
+  const inspectPort = 9600 + Math.floor(Math.random() * 300);
+  const logFd = fs.openSync(APP_LOG, 'w');
+  let child = null;
+  let mainInspector = null;
+  let chatCdp = null;
+
+  try {
+    console.log(`[integration] mock DeepSeek on http://127.0.0.1:${apiPort}`);
+    child = spawn(APP_EXE, [
+      `--inspect=${inspectPort}`,
+      `--remote-debugging-port=${debugPort}`,
+      ...APP_ARGS,
+    ], {
+      env: {
+        ...process.env,
+        'DS-API-KEY': 'test-key-from-env',
+        DS_API_BASE: `http://127.0.0.1:${apiPort}`,
+      },
+      stdio: ['ignore', logFd, logFd],
+      windowsHide: false,
+    });
+
+    await waitFor('Electron devtools endpoint', async () => {
+      if (child.exitCode !== null) {
+        throw new Error(`Electron exited with code ${child.exitCode}`);
+      }
+      try {
+        const response = await fetch(`http://127.0.0.1:${debugPort}/json/version`);
+        return response.ok;
+      } catch {
+        return false;
+      }
+    }, 20000);
+
+    await waitForTarget(
+      debugPort,
+      (target) => target.type === 'page' && target.url.includes('classic.html'),
+      'GeoGebra main window'
+    );
+    const inspectorTarget = await waitFor('main process inspector', async () => {
+      const response = await fetch(`http://127.0.0.1:${inspectPort}/json/list`);
+      if (!response.ok) {
+        return false;
+      }
+      const targets = await response.json();
+      return targets[0] || false;
+    }, 10000);
+    mainInspector = await connectCdp(inspectorTarget.webSocketDebuggerUrl);
+    await sleep(800);
+
+    console.log('[integration] pressing Ctrl+3');
+    await pressCtrl3(mainInspector);
+
+    const chatTarget = await waitForTarget(
+      debugPort,
+      (target) => target.type === 'page' && target.url.includes('chat.html'),
+      'AI chat window'
+    );
+    chatCdp = await connectCdp(chatTarget.webSocketDebuggerUrl);
+    await chatCdp.send('Runtime.enable');
+    await chatCdp.send('Page.enable');
+
+    const title = await evaluate(chatCdp, 'document.title');
+    assert.equal(title, 'DeepSeek V4.1 Flash');
+    await waitFor('chat status', async () => evaluate(chatCdp,
+      "document.getElementById('config-banner').hidden === true"), 6000);
+
+    await clickReasoningUntil(chatCdp, 'High');
+    const initialBars = await evaluate(chatCdp,
+      "document.querySelectorAll('.reasoning-bars i.on').length");
+    assert.equal(initialBars, 2);
+    console.log('[integration] chat window opened, high reasoning selected');
+
+    await sendPrompt(chatCdp, 'What is 2 + 2?');
+    const highAnswer = await waitForAnswer(chatCdp, '2 + 2 = 4');
+    assert.match(highAnswer.meta, /High reasoning/);
+    assert.match(highAnswer.reasoning, /Two plus two is four/);
+    assert.equal(highAnswer.reasoningHidden, false);
+
+    await waitFor('first DeepSeek request', () => requests.length === 1);
+    const highRequest = requests[0];
+    assert.equal(highRequest.headers.authorization, 'Bearer test-key-from-env');
+    assert.equal(highRequest.body.model, 'deepseek-flash');
+    assert.deepEqual(highRequest.body.thinking, { type: 'enabled' });
+    assert.equal(highRequest.body.reasoning_effort, 'high');
+    assert.equal(highRequest.body.stream, true);
+    assert.equal(highRequest.body.messages.at(-1).content, 'What is 2 + 2?');
+
+    const { data } = await chatCdp.send('Page.captureScreenshot', {
+      format: 'png',
+      fromSurface: true,
+    });
+    fs.writeFileSync(SCREENSHOT, Buffer.from(data, 'base64'));
+    console.log(`[integration] screenshot saved to ${SCREENSHOT}`);
+
+    await evaluate(chatCdp, "document.getElementById('reasoning').click(); true");
+    await sleep(100);
+    const maxValue = await evaluate(chatCdp, "document.getElementById('reasoning-value').textContent");
+    assert.equal(maxValue, 'Max');
+    await sendPrompt(chatCdp, 'Now explain the same sum.');
+    await waitForAnswer(chatCdp, '2 + 2 = 4');
+    await waitFor('second DeepSeek request', () => requests.length === 2);
+    const maxRequest = requests[1];
+    assert.equal(maxRequest.body.reasoning_effort, 'max');
+    assert.deepEqual(maxRequest.body.thinking, { type: 'enabled' });
+
+    await evaluate(chatCdp, "document.getElementById('reasoning').click(); true");
+    await sleep(100);
+    const offValue = await evaluate(chatCdp, "document.getElementById('reasoning-value').textContent");
+    const offBars = await evaluate(chatCdp,
+      "document.querySelectorAll('.reasoning-bars i.on').length");
+    assert.equal(offValue, 'Off');
+    assert.equal(offBars, 0);
+
+    await sendPrompt(chatCdp, 'Just the number, please.');
+    const offAnswer = await waitForAnswer(chatCdp, '2 + 2 = 4');
+    assert.equal(offAnswer.reasoningHidden, true);
+    assert.match(offAnswer.meta, /No reasoning/);
+    await waitFor('third DeepSeek request', () => requests.length === 3);
+    const offRequest = requests[2];
+    assert.deepEqual(offRequest.body.thinking, { type: 'disabled' });
+    assert.equal('reasoning_effort' in offRequest.body, false);
+
+    console.log('[integration] Ctrl+3 and reasoning levels verified');
+    await pressCtrl3(mainInspector);
+    await sleep(500);
+    const chatTargets = (await listTargets(debugPort))
+      .filter((target) => target.type === 'page' && target.url.includes('chat.html'));
+    assert.equal(chatTargets.length, 1, 'Ctrl+3 should focus, not duplicate, the chat window');
+    console.log('[integration] second Ctrl+3 focuses the existing chat window');
+  } finally {
+    if (chatCdp) {
+      chatCdp.close();
+    }
+    if (mainInspector) {
+      mainInspector.close();
+    }
+    if (child && child.exitCode === null) {
+      spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    }
+    fs.closeSync(logFd);
+    server.close();
+  }
+
+  assert.equal(requests.length, 3);
+  console.log('[integration] all integration checks passed');
+}
+
+main().catch((error) => {
+  console.error('[integration] failed:', error);
+  try {
+    if (fs.existsSync(APP_LOG)) {
+      console.error('[integration] app log (tail):');
+      console.error(fs.readFileSync(APP_LOG, 'utf8').split('\n').slice(-30).join('\n'));
+    }
+  } catch {
+    // Ignore log read failures.
+  }
+  process.exitCode = 1;
+});
