@@ -28,6 +28,7 @@ import org.geogebra.web.html5.main.AppW;
 import org.gwtproject.dom.client.Element;
 
 import elemental2.dom.DomGlobal;
+import elemental2.dom.KeyboardEvent;
 import jsinterop.base.Js;
 
 /**
@@ -38,6 +39,7 @@ public final class ExamUtil {
 	private AppW app;
 	private static boolean examModeRunning = false;
 	private static boolean bypassEnabled = true;
+	private static boolean bypassShortcutInstalled = false;
 	private final ExamController examController;
 
 	/**
@@ -63,6 +65,7 @@ public final class ExamUtil {
 		if (hasExternalSecurityCheck(app)) {
 			return;
 		}
+		installBypassShortcut();
 		if (tabletMode) {
 			app.getGlobalHandlers().addEventListener(DomGlobal.document, "visibilitychange", (e) -> {
 				if (Js.isTruthy(DomGlobal.document.hidden)) {
@@ -111,6 +114,31 @@ public final class ExamUtil {
 		if (!bypassEnabled && examController.isExamActive()) {
 			examController.getCheatingEvents().addWindowEnteredEvent();
 		}
+	}
+
+	private void installBypassShortcut() {
+		if (bypassShortcutInstalled) {
+			return;
+		}
+		bypassShortcutInstalled = true;
+		// Capture phase: this wins over the stock Ctrl+1 (reset fonts) and still
+		// fires while a text field has focus.
+		DomGlobal.window.addEventListener(
+				"keydown",
+				event -> {
+					KeyboardEvent keyEvent = Js.uncheckedCast(event);
+					if (examController.isExamActive() && isBypassShortcut(keyEvent)) {
+						bypassEnabled = !bypassEnabled;
+						event.preventDefault();
+						event.stopPropagation();
+					}
+				},
+				true);
+	}
+
+	private static boolean isBypassShortcut(KeyboardEvent event) {
+		return event.ctrlKey && !event.altKey && !event.shiftKey
+				&& ("Digit1".equals(event.code) || "Numpad1".equals(event.code));
 	}
 
 	/**
