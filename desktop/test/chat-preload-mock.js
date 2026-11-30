@@ -12,6 +12,7 @@ let timers = [];
 let activeId = null;
 let lastRequest = null;
 const drawCalls = [];
+const opacityCalls = [];
 
 function emit(payload) {
   for (const listener of listeners) {
@@ -150,6 +151,8 @@ contextBridge.exposeInMainWorld('aiChat', {
   getDrawCalls: () => drawCalls.map((call) => ({
     commands: Array.isArray(call && call.commands) ? call.commands.slice() : [],
   })),
+  setOpacity: (value) => opacityCalls.push(value),
+  getOpacityCalls: () => opacityCalls.slice(),
   getLastRequest: () => lastRequest,
   openExternal: () => {},
   onEvent: (callback) => {

@@ -10,6 +10,7 @@
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const http = require('http');
+const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
@@ -330,12 +331,16 @@ async function main() {
   let mainInspector = null;
   let chatCdp = null;
   let ggbCdp = null;
+  // An isolated profile avoids the single-instance lock of an already running
+  // packaged GeoGebra and keeps the test's cache out of the user profile.
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggb-integration-'));
 
   try {
     console.log(`[integration] mock DeepSeek on http://127.0.0.1:${apiPort}`);
     child = spawn(APP_EXE, [
       `--inspect=${inspectPort}`,
       `--remote-debugging-port=${debugPort}`,
+      `--user-data-dir=${userDataDir}`,
       ...APP_ARGS,
     ], {
       env: {
@@ -403,6 +408,54 @@ async function main() {
       "document.querySelectorAll('.reasoning-bars i.on').length");
     assert.equal(initialBars, 2);
     console.log('[integration] chat window opened, high reasoning selected');
+
+    console.log('[integration] transparency slider');
+    await evaluate(chatCdp, `
+      (() => {
+        const slider = document.getElementById('transparency');
+        slider.value = '50';
+        slider.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      })()
+    `);
+    await sleep(150);
+    const fadedOpacity = await evaluate(mainInspector, `
+      (() => {
+        const { BrowserWindow } = process.mainModule.require('electron');
+        const win = BrowserWindow.getAllWindows().find((candidate) =>
+          candidate.webContents.getURL().includes('chat.html'));
+        return win ? win.getOpacity() : null;
+      })()
+    `);
+    assert.ok(Math.abs(fadedOpacity - 0.5) < 0.01, `expected 0.5 opacity, got ${fadedOpacity}`);
+    assert.equal(
+      await evaluate(chatCdp, "localStorage.getItem('deepseek-transparency')"),
+      '50'
+    );
+    assert.equal(
+      await evaluate(chatCdp, "document.getElementById('transparency-value').textContent"),
+      '50%'
+    );
+
+    await evaluate(chatCdp, `
+      (() => {
+        const slider = document.getElementById('transparency');
+        slider.value = '0';
+        slider.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      })()
+    `);
+    await sleep(150);
+    const opaqueOpacity = await evaluate(mainInspector, `
+      (() => {
+        const { BrowserWindow } = process.mainModule.require('electron');
+        const win = BrowserWindow.getAllWindows().find((candidate) =>
+          candidate.webContents.getURL().includes('chat.html'));
+        return win ? win.getOpacity() : null;
+      })()
+    `);
+    assert.ok(Math.abs(opaqueOpacity - 1) < 0.01, `expected opaque window, got ${opaqueOpacity}`);
+    console.log('[integration] transparency applied and remembered');
 
     await sendPrompt(chatCdp, 'What is 2 + 2?');
     const highAnswer = await waitForAnswer(chatCdp, '2 + 2 = 4');
@@ -541,6 +594,11 @@ async function main() {
     }
     fs.closeSync(logFd);
     server.close();
+    try {
+      fs.rmSync(userDataDir, { recursive: true, force: true });
+    } catch {
+      // Windows can keep a profile handle briefly after the process exits.
+    }
   }
 
   assert.equal(requests.length, 5);
