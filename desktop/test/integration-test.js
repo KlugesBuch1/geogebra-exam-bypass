@@ -24,6 +24,7 @@ const APP_LOG = path.join(OUT_DIR, 'chat-integration-app.log');
 
 const requests = [];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let drawingCount = 0;
 
 function waitFor(label, check, timeoutMs = 12000, intervalMs = 150) {
   return (async () => {
@@ -64,6 +65,9 @@ function startMockServer() {
       }
       requests.push({ headers: req.headers, body });
       const withReasoning = body.thinking && body.thinking.type === 'enabled';
+      const lastUser = [...body.messages].reverse()
+        .find((message) => message && message.role === 'user');
+      const wantsDrawing = Boolean(lastUser && /draw/i.test(lastUser.content));
 
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
@@ -71,6 +75,33 @@ function startMockServer() {
         Connection: 'keep-alive',
       });
       const send = (payload) => res.write(`data: ${JSON.stringify(payload)}\n\n`);
+
+      if (wantsDrawing) {
+        drawingCount += 1;
+        const labels = drawingCount === 1 ? ['A', 'B', 'C'] : ['D', 'E', 'F'];
+        const content = [
+          'Here is the construction.',
+          '',
+          '```geogebra',
+          `${labels[0]} = (1, 2)`,
+          `${labels[1]} = (4, 2)`,
+          `${labels[2]} = (2, 5)`,
+          `Polygon(${labels[0]}, ${labels[1]}, ${labels[2]})`,
+          '```',
+          '',
+        ].join('\n');
+        setTimeout(() => send({
+          choices: [{ delta: { content } }],
+        }), 140);
+        setTimeout(() => send({
+          choices: [{ delta: {}, finish_reason: 'stop' }],
+        }), 270);
+        setTimeout(() => {
+          res.write('data: [DONE]\n\n');
+          res.end();
+        }, 310);
+        return;
+      }
 
       if (withReasoning) {
         send({ choices: [{ delta: { reasoning_content: 'Two plus two is four. ' } }] });
@@ -241,6 +272,38 @@ async function waitForAnswer(cdp, expected) {
   }, 15000);
 }
 
+async function drawBlockState(cdp) {
+  return evaluate(cdp, `
+    (() => {
+      const blocks = document.querySelectorAll('.draw-block');
+      const block = blocks[blocks.length - 1];
+      if (!block) return null;
+      return {
+        state: block.dataset.state,
+        status: block.querySelector('.draw-status').textContent,
+        action: block.querySelector('.draw-action').textContent
+      };
+    })()
+  `);
+}
+
+async function waitForDrawState(cdp, expected, label) {
+  return waitFor(label, async () => {
+    const state = await drawBlockState(cdp);
+    return state && state.state === expected ? state : false;
+  }, 12000);
+}
+
+async function ensureDrawingEnabled(cdp) {
+  return evaluate(cdp, `
+    (() => {
+      const toggle = document.getElementById('drawing-toggle');
+      if (!toggle.checked) toggle.click();
+      return toggle.checked;
+    })()
+  `);
+}
+
 async function clickReasoningUntil(cdp, label) {
   for (let i = 0; i < 4; i += 1) {
     const value = await evaluate(cdp, "document.getElementById('reasoning-value').textContent");
@@ -266,6 +329,7 @@ async function main() {
   let child = null;
   let mainInspector = null;
   let chatCdp = null;
+  let ggbCdp = null;
 
   try {
     console.log(`[integration] mock DeepSeek on http://127.0.0.1:${apiPort}`);
@@ -295,11 +359,17 @@ async function main() {
       }
     }, 20000);
 
-    await waitForTarget(
+    const ggbTarget = await waitForTarget(
       debugPort,
       (target) => target.type === 'page' && target.url.includes('classic.html'),
       'GeoGebra main window'
     );
+    ggbCdp = await connectCdp(ggbTarget.webSocketDebuggerUrl);
+    await ggbCdp.send('Runtime.enable');
+    await waitFor('GeoGebra applet', () => evaluate(
+      ggbCdp,
+      'Boolean(window.ggbApplet && window.ggbApplet.evalCommand)'
+    ), 30000, 250);
     const inspectorTarget = await waitFor('main process inspector', async () => {
       const response = await fetch(`http://127.0.0.1:${inspectPort}/json/list`);
       if (!response.ok) {
@@ -384,6 +454,71 @@ async function main() {
     assert.deepEqual(offRequest.body.thinking, { type: 'disabled' });
     assert.equal('reasoning_effort' in offRequest.body, false);
 
+    console.log('[integration] drawing on the real GeoGebra canvas');
+    const drawingEnabled = await ensureDrawingEnabled(chatCdp);
+    assert.equal(drawingEnabled, true);
+    await sendPrompt(chatCdp, 'Draw a triangle with vertices A, B and C.');
+    const drawAnswer = await waitForAnswer(chatCdp, 'Here is the construction.');
+    assert.match(drawAnswer.answer, /A = \(1, 2\)/);
+
+    const drawState = await waitForDrawState(chatCdp, 'done', 'completed drawing');
+    assert.match(drawState.status, /Drew A, B, C/);
+    await waitFor('drawn triangle objects', async () => {
+      const names = await evaluate(ggbCdp, 'window.ggbApplet.getAllObjectNames()');
+      return ['A', 'B', 'C'].every((name) => names.includes(name)) ? names : false;
+    }, 10000);
+
+    await waitFor('fourth DeepSeek request', () => requests.length === 4);
+    const drawRequest = requests[3];
+    assert.equal(drawRequest.body.messages[0].role, 'system');
+    assert.match(drawRequest.body.messages[0].content, /geogebra/i);
+    assert.equal(
+      drawRequest.body.messages.at(-1).content,
+      'Draw a triangle with vertices A, B and C.'
+    );
+
+    await evaluate(chatCdp, "document.getElementById('drawing-toggle').click(); true");
+    assert.equal(
+      await evaluate(chatCdp, "document.getElementById('drawing-toggle').checked"),
+      false
+    );
+    await sendPrompt(chatCdp, 'Draw a square.');
+    await waitForAnswer(chatCdp, 'Here is the construction.');
+    const offDrawState = await waitForDrawState(chatCdp, 'off', 'drawing off state');
+    assert.equal(offDrawState.status, 'Drawing is off.');
+    const namesWhileOff = await evaluate(ggbCdp, 'window.ggbApplet.getAllObjectNames()');
+    for (const name of ['D', 'E', 'F']) {
+      assert.equal(namesWhileOff.includes(name), false, `${name} should not be drawn while off`);
+    }
+
+    await waitFor('fifth DeepSeek request', () => requests.length === 5);
+    const noDrawRequest = requests[4];
+    assert.equal(noDrawRequest.body.messages[0].role, 'user');
+    assert.equal(
+      noDrawRequest.body.messages.some((message) => message.role === 'system'),
+      false
+    );
+
+    await evaluate(chatCdp, `
+      (() => {
+        const blocks = document.querySelectorAll('.draw-block');
+        const block = blocks[blocks.length - 1];
+        block.querySelector('.draw-action').click();
+        return true;
+      })()
+    `);
+    const manualState = await waitForDrawState(chatCdp, 'done', 'manual draw completion');
+    assert.match(manualState.status, /Drew D, E, F/);
+    assert.equal(
+      await evaluate(chatCdp, "document.getElementById('drawing-toggle').checked"),
+      true
+    );
+    await waitFor('manually drawn square objects', async () => {
+      const names = await evaluate(ggbCdp, 'window.ggbApplet.getAllObjectNames()');
+      return ['D', 'E', 'F'].every((name) => names.includes(name)) ? names : false;
+    }, 10000);
+    console.log('[integration] drawing, disabled drawing and manual draw verified');
+
     console.log('[integration] Ctrl+3 and reasoning levels verified');
     await pressCtrl3(mainInspector);
     await sleep(500);
@@ -395,6 +530,9 @@ async function main() {
     if (chatCdp) {
       chatCdp.close();
     }
+    if (ggbCdp) {
+      ggbCdp.close();
+    }
     if (mainInspector) {
       mainInspector.close();
     }
@@ -405,7 +543,7 @@ async function main() {
     server.close();
   }
 
-  assert.equal(requests.length, 3);
+  assert.equal(requests.length, 5);
   console.log('[integration] all integration checks passed');
 }
 
