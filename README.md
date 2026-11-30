@@ -68,6 +68,15 @@ be undone. Destructive, scripting and file operations (`Delete`, `Execute`,
 `SetValue`, `ExportImage`, …) are refused. The bridge only calls GeoGebra's
 command API and never evaluates model output as JavaScript.
 
+### Probability Calculator
+
+The assistant receives a short reference to GeoGebra's Probability Calculator
+with every request, whether drawing is on or off. It covers opening the view,
+the 15 distributions and their parameters, the **Interval**, **Left Sided**,
+**Right Sided** and **Two tailed** modes, cumulative mode, the probability
+table and graph styles, and the matching `Normal(...)`, `BinomialDist(...)`
+and inverse commands for checking a result in the Input Bar.
+
 ## Download
 
 [Latest release](https://github.com/KlugesBuch1/geogebra-exam-bypass/releases/latest) — `GeoGebra-Classic-6-win64.zip`, Windows x64.
