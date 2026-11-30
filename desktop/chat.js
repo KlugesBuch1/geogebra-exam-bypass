@@ -5,6 +5,8 @@
   const EFFORT_LABELS = { off: 'Off', low: 'Low', high: 'High', max: 'Max' };
   const STORAGE_KEY = 'deepseek-reasoning';
   const DRAWING_KEY = 'deepseek-drawing';
+  const TRANSPARENCY_KEY = 'deepseek-transparency';
+  const MAX_TRANSPARENCY = 80;
   const MAX_PROMPT = 12000;
   const CHEVRON_SVG = '<svg class="reasoning-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 3 5 5-5 5"/></svg>';
   const DRAW_ICON_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 20h16"/><path d="m6 16 8.5-8.5a2.1 2.1 0 0 1 3 3L9 19l-4 1z"/><path d="M13 8.5 15.5 11"/></svg>';
@@ -16,6 +18,7 @@
     messages: [],
     effort: loadEffort(),
     drawing: loadDrawing(),
+    transparency: loadTransparency(),
     model: 'deepseek-flash',
     configured: false,
     streaming: false,
@@ -42,6 +45,9 @@
     drawingToggle: document.getElementById('drawing-toggle'),
     canvasBar: document.getElementById('canvas-bar'),
     drawingHint: document.getElementById('drawing-hint'),
+    transparency: document.getElementById('transparency'),
+    transparencyValue: document.getElementById('transparency-value'),
+    opacityBar: document.querySelector('.opacity-bar'),
     newChat: document.getElementById('new-chat'),
     banner: document.getElementById('config-banner'),
     bannerTitle: document.getElementById('config-title'),
@@ -67,6 +73,76 @@
       return localStorage.getItem(DRAWING_KEY) !== 'off';
     } catch {
       return true;
+    }
+  }
+
+  function loadTransparency() {
+    try {
+      const stored = Number.parseInt(localStorage.getItem(TRANSPARENCY_KEY), 10);
+      if (!Number.isFinite(stored)) {
+        return 0;
+      }
+      return Math.min(MAX_TRANSPARENCY, Math.max(0, Math.round(stored / 5) * 5));
+    } catch {
+      return 0;
+    }
+  }
+
+  function transparencyAvailable() {
+    return Boolean(bridge && typeof bridge.setOpacity === 'function');
+  }
+
+  function updateTransparencyUI() {
+    if (!els.transparency) {
+      return;
+    }
+    const value = state.transparency;
+    els.transparency.value = String(value);
+    els.transparency.disabled = !transparencyAvailable();
+    els.transparency.style.setProperty('--fill', `${(value / MAX_TRANSPARENCY) * 100}%`);
+    els.transparency.setAttribute('aria-valuetext', `${value}% transparency`);
+    els.transparency.title = transparencyAvailable()
+      ? 'Drag right to see through the window'
+      : 'Transparency needs the desktop app';
+    if (els.opacityBar) {
+      els.opacityBar.dataset.on = value > 0 ? 'true' : 'false';
+    }
+    if (els.transparencyValue) {
+      els.transparencyValue.textContent = `${value}%`;
+    }
+  }
+
+  function applyWindowOpacity() {
+    if (!transparencyAvailable()) {
+      return;
+    }
+    try {
+      bridge.setOpacity((100 - state.transparency) / 100);
+    } catch {
+      // The desktop window may already be closing; the preference is kept.
+    }
+  }
+
+  function setTransparency(value, options = {}) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) {
+      return;
+    }
+    state.transparency = Math.min(
+      MAX_TRANSPARENCY,
+      Math.max(0, Math.round(numeric / 5) * 5)
+    );
+    try {
+      localStorage.setItem(TRANSPARENCY_KEY, String(state.transparency));
+    } catch {
+      // The preference simply does not persist when storage is unavailable.
+    }
+    applyWindowOpacity();
+    updateTransparencyUI();
+    if (options.announce) {
+      showToast(state.transparency === 0
+        ? 'Window is opaque.'
+        : `Window transparency ${state.transparency}%.`);
     }
   }
 
@@ -241,6 +317,8 @@
   }
 
   async function connect() {
+    updateTransparencyUI();
+    applyWindowOpacity();
     if (!bridge) {
       showBanner(
         'Desktop app required',
@@ -274,6 +352,7 @@
 
     updateReasoningUI();
     updateDrawingUI();
+    updateTransparencyUI();
     updateComposerState();
     els.prompt.focus();
   }
@@ -1286,6 +1365,14 @@
         setDrawing(els.drawingToggle.checked, { announce: true });
       });
     }
+    if (els.transparency) {
+      els.transparency.addEventListener('input', () => {
+        setTransparency(els.transparency.value);
+      });
+      els.transparency.addEventListener('change', () => {
+        setTransparency(els.transparency.value, { announce: true });
+      });
+    }
     els.thread.addEventListener('click', handleDrawAction);
 
     els.messages.addEventListener('scroll', () => {
@@ -1314,6 +1401,7 @@
     bindEvents();
     updateReasoningUI();
     updateDrawingUI();
+    updateTransparencyUI();
     updateComposerState();
     autoResize();
     connect();
