@@ -35,6 +35,32 @@ sending is disabled. Requests go to `https://api.deepseek.com/chat/completions`
 with the model `deepseek-flash`. With the exam bypass off, opening the chat
 counts as leaving the exam window, like any other focus change.
 
+### Drawing on the GeoGebra canvas
+
+The **Draw in GeoGebra** switch at the top of the chat window lets the assistant
+construct points, lines, circles, polygons and other objects in the GeoGebra
+window. It is on by default; turn it off to keep the assistant read-only. The
+setting is remembered for the next chat window.
+
+When drawing is on, the assistant receives a short description of the objects
+already on the canvas and may reply with a fenced `geogebra` block:
+
+````text
+```geogebra
+A = (1, 2)
+B = (4, 2)
+Circle(A, B)
+```
+````
+
+After the answer finishes, the desktop shell runs those commands through
+GeoGebra's applet API. The chat shows what was created and offers **Draw again**;
+a failed block shows the error and **Retry**. Commands are limited to 24 per
+answer, validated in the main process, and grouped so the whole construction can
+be undone. Destructive, scripting and file operations (`Delete`, `Execute`,
+`SetValue`, `ExportImage`, …) are refused. The bridge only calls GeoGebra's
+command API and never evaluates model output as JavaScript.
+
 ## Download
 
 [Latest release](https://github.com/KlugesBuch1/geogebra-exam-bypass/releases/latest) — `GeoGebra-Classic-6-win64.zip`, Windows x64.
