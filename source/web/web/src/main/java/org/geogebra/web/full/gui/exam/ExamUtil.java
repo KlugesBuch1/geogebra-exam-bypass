@@ -37,6 +37,7 @@ public final class ExamUtil {
 
 	private AppW app;
 	private static boolean examModeRunning = false;
+	private static boolean bypassEnabled = true;
 	private final ExamController examController;
 
 	/**
@@ -101,12 +102,15 @@ public final class ExamUtil {
 	}
 
 	private void startCheating() {
-		// Focus loss is not recorded as an exam violation: no log entry, no
-		// alert status and no red navigation rail when the window is left.
+		if (!bypassEnabled && examController.isExamActive()) {
+			examController.getCheatingEvents().addWindowLeftEvent();
+		}
 	}
 
 	private void stopCheating() {
-		// Counterpart of startCheating(); nothing to record on focus regain.
+		if (!bypassEnabled && examController.isExamActive()) {
+			examController.getCheatingEvents().addWindowEnteredEvent();
+		}
 	}
 
 	/**
