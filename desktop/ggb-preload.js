@@ -9,11 +9,14 @@ const { ipcRenderer } = require('electron');
 const CHANNEL = 'ai-chat:dock-rect';
 const RESERVED_HEIGHT = 240;
 const MIN_RESERVED_HEIGHT = 120;
+const SHORTCUT_TOAST_ID = 'ggb-shortcut-toast';
 
 let scheduled = false;
 let lastKey = '';
 let dockOpen = false;
 let reserved = 0;
+let shortcutToast = null;
+let shortcutToastTimer = null;
 
 function panelElement() {
   return document.querySelector('.algebraPanel');
@@ -113,6 +116,54 @@ function schedule() {
   requestAnimationFrame(report);
 }
 
+// Short confirmation for Alt+Shift+0. It is created from the preload, so the
+// page bundle does not need to know about the master switch.
+function showShortcutToast(payload) {
+  if (!document.body) {
+    return;
+  }
+  const enabled = !payload || payload.enabled !== false;
+  const shortcut = payload && payload.shortcut ? payload.shortcut : 'Alt+Shift+0';
+
+  if (!shortcutToast || !shortcutToast.isConnected) {
+    shortcutToast = document.createElement('div');
+    shortcutToast.id = SHORTCUT_TOAST_ID;
+    shortcutToast.setAttribute('role', 'status');
+    shortcutToast.setAttribute('aria-live', 'polite');
+    Object.assign(shortcutToast.style, {
+      position: 'fixed',
+      right: '20px',
+      bottom: '48px',
+      zIndex: '2147483647',
+      padding: '8px 12px',
+      borderRadius: '4px',
+      color: '#ffffff',
+      font: '13px/1.4 Arial, Helvetica, sans-serif',
+      boxShadow: '0 2px 10px rgba(0, 0, 0, 0.35)',
+      pointerEvents: 'none',
+      opacity: '0',
+      transition: 'opacity 160ms ease',
+    });
+    document.body.appendChild(shortcutToast);
+  }
+
+  shortcutToast.textContent = enabled
+    ? 'Shortcuts enabled'
+    : `Shortcuts disabled — press ${shortcut} to restore`;
+  shortcutToast.style.background = enabled
+    ? 'rgba(24, 90, 157, 0.94)'
+    : 'rgba(140, 32, 32, 0.94)';
+  // Restart the fade even when the previous toast is still visible.
+  void shortcutToast.offsetHeight;
+  shortcutToast.style.opacity = '1';
+  clearTimeout(shortcutToastTimer);
+  shortcutToastTimer = setTimeout(() => {
+    if (shortcutToast) {
+      shortcutToast.style.opacity = '0';
+    }
+  }, 1800);
+}
+
 function start() {
   schedule();
   const observer = new ResizeObserver(schedule);
@@ -142,6 +193,18 @@ ipcRenderer.on('ai-chat:dock-close', () => {
 });
 
 ipcRenderer.on('ai-chat:measure', schedule);
+
+ipcRenderer.on('shortcuts:state', (_event, payload) => {
+  if (document.body) {
+    showShortcutToast(payload);
+  } else {
+    document.addEventListener(
+      'DOMContentLoaded',
+      () => showShortcutToast(payload),
+      { once: true }
+    );
+  }
+});
 
 if (document.readyState === 'loading') {
   window.addEventListener('DOMContentLoaded', start, { once: true });

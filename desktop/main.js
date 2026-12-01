@@ -13,6 +13,7 @@ const aiChat = require('./ai-chat');
 const dock = require('./dock');
 const drawing = require('./drawing');
 const network = require('./network');
+const shortcuts = require('./shortcuts');
 
 const WEB_ROOT = path.join(__dirname, 'war');
 const ENTRY = 'classic.html';
@@ -95,6 +96,9 @@ let ggbWin = null;
 // Set once the assistant has brought the network up, so closing the app does
 // not put an untouched machine into airplane mode.
 let chatNetworkUsed = false;
+// Alt+Shift+0 flips this. While false, the app's own Ctrl+1/2/3 shortcuts are
+// swallowed before GeoGebra sees them; the toggle itself stays active.
+let shortcutsEnabled = true;
 const activeChatRequests = new Map();
 
 function isChatSender(event) {
@@ -111,13 +115,36 @@ function sendChatEvent(sender, payload) {
   }
 }
 
-function isCtrl3(input) {
-  return input.type === 'keyDown'
-    && (input.control || input.meta)
-    && !input.alt
-    && !input.shift
-    && !input.isAutoRepeat
-    && (input.key === '3' || input.code === 'Digit3' || input.code === 'Numpad3');
+function notifyShortcutState() {
+  const payload = {
+    enabled: shortcutsEnabled,
+    shortcut: shortcuts.TOGGLE_SHORTCUT,
+  };
+  for (const contents of [ggbWin && ggbWin.webContents, chatView && chatView.webContents]) {
+    if (contents && !contents.isDestroyed()) {
+      contents.send('shortcuts:state', payload);
+    }
+  }
+}
+
+function setShortcutsEnabled(enabled) {
+  shortcutsEnabled = Boolean(enabled);
+  notifyShortcutState();
+}
+
+// Shared by the GeoGebra page and the assistant view so the master switch works
+// wherever keyboard focus happens to be.
+function handleShortcutInput(event, input) {
+  const action = shortcuts.classifyInput(input, shortcutsEnabled);
+  if (action === 'toggle') {
+    event.preventDefault();
+    setShortcutsEnabled(!shortcutsEnabled);
+  } else if (action === 'blocked') {
+    event.preventDefault();
+  } else if (action === 'assistant') {
+    event.preventDefault();
+    toggleChatView();
+  }
 }
 
 async function readCanvasSnapshot() {
@@ -269,12 +296,7 @@ function createChatView() {
     return { action: 'deny' };
   });
   chatView.webContents.on('will-navigate', (event) => event.preventDefault());
-  chatView.webContents.on('before-input-event', (event, input) => {
-    if (isCtrl3(input)) {
-      event.preventDefault();
-      closeChatView();
-    }
-  });
+  chatView.webContents.on('before-input-event', handleShortcutInput);
   chatView.webContents.on('did-finish-load', presentChatView);
   chatView.webContents.loadFile(CHAT_PAGE);
   return chatView;
@@ -511,14 +533,10 @@ if (!app.requestSingleInstanceLock()) {
     // desktop app rather than "Classic - GeoGebra".
     win.on('page-title-updated', (e) => e.preventDefault());
 
-    // Ctrl+3 shows or hides the assistant docked below the Algebra input. It
-    // stays available inside and outside exam mode.
-    win.webContents.on('before-input-event', (event, input) => {
-      if (isCtrl3(input)) {
-        event.preventDefault();
-        toggleChatView();
-      }
-    });
+    // Ctrl+3 shows or hides the assistant docked below the Algebra input, and
+    // Alt+Shift+0 turns all app shortcuts off or on. Both stay available inside
+    // and outside exam mode.
+    win.webContents.on('before-input-event', handleShortcutInput);
     win.on('resize', presentChatView);
     win.webContents.on('did-finish-load', () => {
       if (chatOpen) {

@@ -65,13 +65,14 @@ test('unknown reasoning levels are rejected', () => {
   });
 });
 
-test('the probability calculator prompt is always included', () => {
+test('the base prompts are always included', () => {
   const withoutDrawing = buildRequestBody(MESSAGES, 'high');
   assert.equal(withoutDrawing.messages.length, 2);
   assert.equal(withoutDrawing.messages[0].role, 'system');
   assert.match(withoutDrawing.messages[0].content, /Probability Calculator/);
   assert.match(withoutDrawing.messages[0].content, /Interval/);
   assert.match(withoutDrawing.messages[0].content, /BinomialDist/);
+  assert.match(withoutDrawing.messages[0].content, /Exam Calculation Steps/);
   assert.doesNotMatch(withoutDrawing.messages[0].content, /```geogebra/);
   assert.deepEqual(withoutDrawing.messages.slice(1), MESSAGES);
 });
@@ -84,6 +85,7 @@ test('drawing appends the canvas contract to the system prompt', () => {
   assert.equal(withDrawing.messages.length, 2);
   assert.equal(withDrawing.messages[0].role, 'system');
   assert.match(withDrawing.messages[0].content, /Probability Calculator/);
+  assert.match(withDrawing.messages[0].content, /Exam Calculation Steps/);
   assert.match(withDrawing.messages[0].content, /```geogebra/);
   assert.match(withDrawing.messages[0].content, /A \(point\)/);
   assert.match(withDrawing.messages[0].content, /c \(circle\)/);
@@ -95,8 +97,21 @@ test('drawing appends the canvas contract to the system prompt', () => {
   });
   assert.equal(off.messages[0].role, 'system');
   assert.match(off.messages[0].content, /Probability Calculator/);
+  assert.match(off.messages[0].content, /Exam Calculation Steps/);
   assert.doesNotMatch(off.messages[0].content, /A \(point\)/);
   assert.deepEqual(off.messages.slice(1), MESSAGES);
+});
+
+test('the exam-steps contract is the last rule in the system prompt', () => {
+  const body = buildRequestBody(MESSAGES, 'high', {
+    drawing: true,
+    canvas: [],
+  });
+  const content = body.messages[0].content;
+  const steps = content.indexOf('Exam Calculation Steps');
+  assert.ok(steps > content.indexOf('Probability Calculator'));
+  assert.ok(steps > content.indexOf('```geogebra'));
+  assert.equal(content.indexOf('Exam Calculation Steps', steps + 1), -1);
 });
 
 test('messages must be a non-empty user-ended conversation', () => {
@@ -195,6 +210,7 @@ test('streamChatCompletion sends the right request and emits streamed text', asy
   assert.equal(body.model, 'deepseek-flash');
   assert.equal(body.messages[0].role, 'system');
   assert.match(body.messages[0].content, /Probability Calculator/);
+  assert.match(body.messages[0].content, /Exam Calculation Steps/);
   assert.deepEqual(body.messages.slice(1), MESSAGES);
   assert.deepEqual(body.thinking, { type: 'enabled' });
   assert.equal(body.reasoning_effort, 'high');

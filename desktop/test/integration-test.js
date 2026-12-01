@@ -204,9 +204,9 @@ async function evaluate(cdp, expression) {
   return result.result.value;
 }
 
-async function pressCtrl3(mainInspector) {
+async function pressShortcut(mainInspector, keyCode, modifiers) {
   // Synthetic CDP key events bypass Electron's before-input-event; sending the
-  // key through webContents exercises the same path as a real Ctrl+3 press.
+  // key through webContents exercises the same path as a real key press.
   await evaluate(mainInspector, `
     (() => {
       const { BrowserWindow } = process.mainModule.require('electron');
@@ -217,17 +217,21 @@ async function pressCtrl3(mainInspector) {
       win.webContents.focus();
       win.webContents.sendInputEvent({
         type: 'keyDown',
-        keyCode: '3',
-        modifiers: ['control']
+        keyCode: ${JSON.stringify(keyCode)},
+        modifiers: ${JSON.stringify(modifiers)}
       });
       win.webContents.sendInputEvent({
         type: 'keyUp',
-        keyCode: '3',
-        modifiers: ['control']
+        keyCode: ${JSON.stringify(keyCode)},
+        modifiers: ${JSON.stringify(modifiers)}
       });
       return true;
     })()
   `);
+}
+
+async function pressCtrl3(mainInspector) {
+  await pressShortcut(mainInspector, '3', ['control']);
 }
 
 async function chatViewState(mainInspector) {
@@ -434,8 +438,14 @@ async function main() {
     await chatCdp.send('Runtime.enable');
     await chatCdp.send('Page.enable');
 
-    const title = await evaluate(chatCdp, 'document.title');
+    const title = await waitFor('chat page title', async () => {
+      const value = await evaluate(chatCdp, 'document.title');
+      return value === 'AI Assistant' ? value : false;
+    }, 6000);
     assert.equal(title, 'AI Assistant');
+    await waitFor('chat page ready', async () => evaluate(chatCdp,
+      "Boolean(document.getElementById('reasoning')"
+      + " && document.getElementById('reasoning').dataset.effort)"), 6000);
     await waitFor('chat status', async () => evaluate(chatCdp,
       "document.getElementById('config-banner').hidden === true"), 6000);
 
@@ -475,6 +485,7 @@ async function main() {
     assert.equal(highRequest.body.stream, true);
     assert.equal(highRequest.body.messages[0].role, 'system');
     assert.match(highRequest.body.messages[0].content, /Probability Calculator/);
+    assert.match(highRequest.body.messages[0].content, /Exam Calculation Steps/);
     assert.match(highRequest.body.messages[0].content, /```geogebra/);
     assert.equal(highRequest.body.messages.at(-1).content, 'What is 2 + 2?');
 
@@ -555,6 +566,7 @@ async function main() {
     const noDrawRequest = requests[4];
     assert.equal(noDrawRequest.body.messages[0].role, 'system');
     assert.match(noDrawRequest.body.messages[0].content, /Probability Calculator/);
+    assert.match(noDrawRequest.body.messages[0].content, /Exam Calculation Steps/);
     assert.doesNotMatch(noDrawRequest.body.messages[0].content, /```geogebra/);
     assert.equal(
       noDrawRequest.body.messages.at(-1).content,
@@ -604,6 +616,32 @@ async function main() {
       .filter((target) => target.type === 'page' && target.url.includes('chat.html'));
     assert.equal(chatTargets.length, 1, 'Ctrl+3 should reuse, not duplicate, the assistant view');
     console.log('[integration] one docked assistant view is reused after hiding');
+
+    console.log('[integration] Alt+Shift+0 disables and re-enables all shortcuts');
+    await pressShortcut(mainInspector, '0', ['alt', 'shift']);
+    await sleep(300);
+    const disabledToast = await evaluate(
+      ggbCdp,
+      "document.getElementById('ggb-shortcut-toast').textContent"
+    );
+    assert.match(disabledToast, /disabled/i);
+    await pressCtrl3(mainInspector);
+    await sleep(500);
+    const gatedDock = await chatViewState(mainInspector);
+    assert.equal(gatedDock.visible, true, 'Ctrl+3 should be ignored while shortcuts are off');
+
+    await pressShortcut(mainInspector, '0', ['alt', 'shift']);
+    await sleep(300);
+    const enabledToast = await evaluate(
+      ggbCdp,
+      "document.getElementById('ggb-shortcut-toast').textContent"
+    );
+    assert.match(enabledToast, /enabled/i);
+    await pressCtrl3(mainInspector);
+    await sleep(500);
+    const restoredDock = await chatViewState(mainInspector);
+    assert.equal(restoredDock.visible, false, 'Ctrl+3 should work again after re-enabling');
+    console.log('[integration] shortcut master switch verified');
   } finally {
     if (chatCdp) {
       chatCdp.close();

@@ -4,6 +4,7 @@
 // request building, SSE parsing and streaming can be exercised with node:test.
 
 const { buildDrawingPrompt } = require('./drawing');
+const { buildExamStepsPrompt } = require('./exam-steps');
 const { buildProbabilityPrompt } = require('./probability');
 
 const MODEL = 'deepseek-flash';
@@ -84,6 +85,8 @@ function buildSystemPrompt(options) {
   if (options.drawing === true) {
     parts.push(buildDrawingPrompt(options.canvas));
   }
+  // Last, so the written exam steps are the final rule the model reads.
+  parts.push(buildExamStepsPrompt());
   return parts.join('\n\n');
 }
 
