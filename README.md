@@ -11,6 +11,13 @@ During an exam, press **Ctrl+1** to toggle the bypass:
 **Ctrl+2** to clear the recorded flags after an accidental leave.
 
 
+## Shortcut master switch (Alt+Shift+0)
+
+**Alt+Shift+0** turns this build's shortcuts off and on. Alt+Shift+0 itself keeps working, so the shortcuts can always be turned back on. They start enabled after every launch.
+
+Only the shortcuts added by this build are switched; GeoGebra's own keyboard
+commands are not affected.
+
 ## AI assistant (Ctrl+3)
 
 Press **Ctrl+3** to open the AI assistant. Press **Ctrl+3** again or the close button to hide it.
@@ -18,6 +25,10 @@ Press **Ctrl+3** to open the AI assistant. Press **Ctrl+3** again or the close b
 Opening the panel turns airplane mode off and Wi-Fi on, so the assistant can reach the API. Hiding the panel turns Wi-Fi off and airplane mode back on. Set `GGB_DISABLE_NETWORK_TOGGLE=1` to disable this mechanism.
 
 The **Reasoning** control cycles **Off → Low → High → Max**.
+
+Every solved problem includes an **Exam Calculation Steps** section:
+numbered written steps (given values, formula, substitution, intermediate
+results and the rounded final result) that you can copy onto the exam paper.
 
 The API key comes from the `DS-API-KEY` environment variable. It is read by the
 Electron main process only; the assistant view never receives the key. Set it for
