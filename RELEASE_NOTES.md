@@ -1,6 +1,10 @@
 # Release notes
 
-## Unreleased
+## 6.2.0 — 2026-12-01
+
+This release adds written exam calculation steps and a master switch for the
+build's shortcuts. The Windows build is still a portable `.zip`: extract it and
+run `GeoGebra Classic.exe` from inside `GeoGebra Classic-win32-x64\`.
 
 ### Exam calculation steps
 
@@ -19,6 +23,12 @@
 - A short on-screen message confirms each toggle. Shortcuts start enabled after
   every launch.
 - GeoGebra's own keyboard commands are unaffected.
+
+### Upgrading from 6.1.0
+
+Replace the extracted folder with the new build. There is no in-place updater.
+The assistant still reads `DS-API-KEY` from the environment, so no settings change
+is needed.
 
 ## 6.1.0 — 2026-11-30
 

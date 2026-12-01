@@ -45,7 +45,7 @@ try {
         --icon=$ico `
         --out=$out `
         --overwrite `
-        --app-version=6.1.0
+        --app-version=6.2.0
     if ($LASTEXITCODE -ne 0) { throw "packager failed ($LASTEXITCODE)" }
 } finally {
     Pop-Location
